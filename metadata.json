@@ -1,0 +1,8 @@
+{
+  "name": "Remix Guts: Eclipse",
+  "description": "2D Berserk action runner: guide Guts as he runs, jumps, slides, and blocks incoming projectiles with F or the Block button against escalating anime apostles and Griffith.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

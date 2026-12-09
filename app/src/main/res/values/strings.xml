@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Guts: Eclipse</string>
+    <string name="title_subtitle">BLACK SWORDSMAN SURVIVAL</string>
+    <string name="action_enter_eclipse">ENTER THE ECLIPSE</string>
+    <string name="action_choose_foe">STARTING PURSUER</string>
+    <string name="action_bestiary">APOSTLE BESTIARY</string>
+    <string name="action_jump">JUMP</string>
+    <string name="action_slide">SLIDE</string>
+    <string name="action_block">BLOCK [F]</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">RESUME</string>
+    <string name="action_retry">FIGHT AGAIN [R]</string>
+    <string name="action_menu">TITLE SCREEN</string>
+    <string name="action_sound_toggle">Toggle Sound</string>
+    <string name="label_score">SOULS</string>
+    <string name="label_distance">DISTANCE</string>
+    <string name="label_best">BEST</string>
+    <string name="label_parries">PARRIES</string>
+    <string name="label_guard">GUARD</string>
+    <string name="label_controls_hint">PC: W / Space = Jump • S = Slide/Dive • D = Shadow Dash • F = Block</string>
+    <string name="label_wave_incoming">PURSUER APPROACHING</string>
+    <string name="label_game_over">CLAIMED BY THE ECLIPSE</string>
+</resources>
