@@ -19,6 +19,7 @@ enum class EngineSoundEvent {
     SLIDE,
     DASH,
     VAULT,
+    ORB_PICKUP,
     BLOCK,
     PARRY,
     HURT,
@@ -48,12 +49,12 @@ class BerserkEngine(
         const val JUMP_BUFFER_SEC = 0.13f
         const val DASH_DURATION_SEC = 0.24f
         const val DASH_COOLDOWN_SEC = 1.25f
-        const val BIOME_DISTANCE_STEP = 200
+        const val BIOME_DISTANCE_STEP = 180
     }
 
     private var nextEntityId = 1L
-    private var obstacleCooldown = 1.2f
-    private var platformCooldown = 1.5f
+    private var routeCooldown = 0.9f
+    private var routeIndex = 0
     private var projectileCooldown = 1.4f
     private var pendingBurstShots = 0
     private var pendingBurstTimer = 0f
@@ -75,10 +76,21 @@ class BerserkEngine(
         recordsHighScore: Int,
         recordsBestDist: Int,
         recordsTotalParries: Int,
+        cryingOrbs: Int,
+        autoBlockerRemainingSec: Float,
+        selectedGutsSkin: GutsSkin,
+        unlockedGutsSkins: Set<GutsSkin>,
+        selectedMonsterSkin: MonsterSkin,
+        unlockedMonsterSkins: Set<MonsterSkin>,
         soundEnabled: Boolean,
+        sfxVolume: Float = 0.85f,
+        hapticsEnabled: Boolean = true,
+        screenShakeEnabled: Boolean = true,
+        selectedWallpaper: AppWallpaper = AppWallpaper.PIXEL_CATHEDRAL,
+        uiButtonColorArgb: Long = 0xFFC9182BL,
     ): GameUiState {
-        obstacleCooldown = 1.1f
-        platformCooldown = 1.4f
+        routeCooldown = 0.85f
+        routeIndex = 0
         projectileCooldown = 1.3f
         pendingBurstShots = 0
         pendingBurstTimer = 0f
@@ -111,6 +123,13 @@ class BerserkEngine(
             parriesCount = 0,
             blocksCount = 0,
             vaultsCount = 0,
+            cryingOrbs = cryingOrbs,
+            runOrbsCollected = 0,
+            autoBlockerRemainingSec = autoBlockerRemainingSec,
+            selectedGutsSkin = selectedGutsSkin,
+            unlockedGutsSkins = unlockedGutsSkins,
+            selectedMonsterSkin = selectedMonsterSkin,
+            unlockedMonsterSkins = unlockedMonsterSkins,
             health = 3,
             maxHealth = 3,
             guardStamina = 1f,
@@ -139,6 +158,7 @@ class BerserkEngine(
             speedMultiplier = 1f + (startingPursuer.difficultyRank - 1) * 0.07f,
             obstacles = emptyList(),
             platforms = emptyList(),
+            orbs = emptyList(),
             projectiles = emptyList(),
             particles = emptyList(),
             afterimages = emptyList(),
@@ -148,13 +168,17 @@ class BerserkEngine(
             bestDistanceMeters = recordsBestDist,
             totalParries = recordsTotalParries,
             soundEnabled = soundEnabled,
+            sfxVolume = sfxVolume,
+            hapticsEnabled = hapticsEnabled,
+            screenShakeEnabled = screenShakeEnabled,
+            selectedWallpaper = selectedWallpaper,
+            uiButtonColorArgb = uiButtonColorArgb,
         )
     }
 
     fun onJumpPressed(state: GameUiState): Pair<GameUiState, EngineSoundEvent?> {
         if (state.screen != GameScreen.PLAYING) return state to null
 
-        // Check if Guts is approaching a vaultable ground obstacle -> acrobatic Parkour Vault!
         val canGroundJump = state.isGrounded || coyoteTimer > 0f
         if (canGroundJump) {
             val vaultTarget = state.obstacles.firstOrNull { obs ->
@@ -197,7 +221,6 @@ class BerserkEngine(
         }
 
         if (state.jumpsUsed >= 2 && !canGroundJump) {
-            // Buffer jump right before landing so controls feel ultra-responsive
             jumpBufferTimer = JUMP_BUFFER_SEC
             return state to null
         }
@@ -233,7 +256,6 @@ class BerserkEngine(
         slideInputHeld = held
         if (state.screen != GameScreen.PLAYING || !held) return state to null
 
-        // Drop through elevated platform cleanly when sliding on one
         if (state.onPlatform && state.gutsY < GROUND_Y - 0.02f) {
             dropThroughTimer = 0.24f
             return state.copy(
@@ -317,7 +339,6 @@ class BerserkEngine(
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         val events = mutableListOf<EngineSoundEvent>()
 
-        // Timers
         coyoteTimer = max(0f, coyoteTimer - dt)
         jumpBufferTimer = max(0f, jumpBufferTimer - dt)
         dropThroughTimer = max(0f, dropThroughTimer - dt)
@@ -326,8 +347,9 @@ class BerserkEngine(
         val dashCooldown = max(0f, currentState.dashCooldown - dt)
         val vaultTimer = max(0f, currentState.vaultTimer - dt)
         val isDashing = dashTimer > 0f
+        val autoBlockerRemainingSec = max(0f, currentState.autoBlockerRemainingSec - dt)
+        val autoBlockerActive = autoBlockerRemainingSec > 0f
 
-        // Dynamic forward lunge X during dash, smoothly returning to baseGutsX
         val targetGutsX = if (isDashing) currentState.baseGutsX + 0.055f else currentState.baseGutsX
         val gutsX = currentState.gutsX + (targetGutsX - currentState.gutsX) * min(1f, dt * 14f)
 
@@ -342,7 +364,6 @@ class BerserkEngine(
             max(0f, currentState.slideTimer - dt)
         }
 
-        // Speed & distance progression
         val dashSpeedBoost = if (isDashing) 1.48f else 1f
         val speedMult = (1f + (currentState.waveNumber - 1) * 0.09f + (currentState.currentPursuer.difficultyRank - 1) * 0.05f)
             .coerceAtMost(2.05f)
@@ -354,24 +375,44 @@ class BerserkEngine(
         var score = currentState.score + addedMeters * 2
         val distanceMeters = currentState.distanceMeters + addedMeters
 
-        // Update platforms first so collision knows where ledges are
-        platformCooldown -= dt
+        // Scroll platforms, obstacles, and Crying Orbs together as cohesive routes!
         val platforms = currentState.platforms.mapNotNull { plat ->
             val nx = plat.x - obstacleScrollSpeed * dt
-            if (nx + plat.width < -0.06f) null else plat.copy(x = nx)
+            if (nx + plat.width < -0.08f) null else plat.copy(x = nx)
         }.toMutableList()
 
-        if (platformCooldown <= 0f) {
-            platforms += spawnPlatform(currentState.currentBiome)
-            val platGap = (2.15f / speedMult).coerceIn(1.15f, 2.3f)
-            platformCooldown = platGap + random.nextFloat() * 0.9f
+        val obstacles = currentState.obstacles.mapNotNull { obs ->
+            val nx = obs.x - obstacleScrollSpeed * dt
+            if (nx + obs.width < -0.08f) null else obs.copy(x = nx)
+        }.toMutableList()
+
+        val orbs = currentState.orbs.mapNotNull { orb ->
+            val nx = orb.x - obstacleScrollSpeed * dt
+            if (nx < -0.08f) null else orb.copy(
+                x = nx,
+                phase = orb.phase + dt * 5f,
+                y = orb.baseY + sin(orb.phase + dt * 5f) * 0.012f,
+            )
+        }.toMutableList()
+
+        // Spawn Big Cohesive Parkour Routes instead of random scattered spikes!
+        routeCooldown -= dt
+        if (routeCooldown <= 0f) {
+            val routeWidth = spawnParkourRoute(
+                biome = currentState.currentBiome,
+                platforms = platforms,
+                obstacles = obstacles,
+                orbs = orbs,
+            )
+            // Schedule next route once this route clears enough room
+            val routeTravelSec = (routeWidth + 0.38f) / (0.44f * speedMult)
+            routeCooldown = routeTravelSec.coerceIn(1.35f, 2.75f)
         }
 
         // Vertical jump/gravity & platform landing physics
         val prevY = gutsY
         val wasGrounded = isGrounded
         if (isDashing) {
-            // Horizontal dash suspends vertical drop slightly for crisp parkour traversal
             gutsVy = min(gutsVy + GRAVITY * 0.25f * dt, 0.12f)
             gutsY += gutsVy * dt
         } else if (!isGrounded || gutsY < GROUND_Y || gutsVy < 0f) {
@@ -404,7 +445,6 @@ class BerserkEngine(
                 isGrounded = true
                 onPlatform = false
             } else {
-                // Check if still supported by a platform
                 val stillOnPlat = onPlatform && dropThroughTimer <= 0f && platforms.any { plat ->
                     gutsX + GUTS_WIDTH * 0.38f >= plat.x &&
                         gutsX - GUTS_WIDTH * 0.38f <= plat.x + plat.width &&
@@ -440,7 +480,6 @@ class BerserkEngine(
             )
         }.toMutableList()
 
-        // Landing impact effects (dive-into-slide or normal landing dust)
         if (!wasGrounded && isGrounded) {
             flipSpinVelocity = 0f
             if (divePending) {
@@ -450,7 +489,6 @@ class BerserkEngine(
             } else {
                 particles += burstSparks(gutsX, gutsY, AshGrey, 5)
             }
-            // Execute buffered jump immediately on landing
             if (jumpBufferTimer > 0f) {
                 jumpBufferTimer = 0f
                 gutsVy = JUMP_VELOCITY
@@ -462,7 +500,6 @@ class BerserkEngine(
             }
         }
 
-        // Flip rotation for double-jump / vault somersault
         var flipAngleDeg = if (isGrounded) {
             flipSpinVelocity = 0f
             0f
@@ -478,7 +515,6 @@ class BerserkEngine(
             0f
         }
 
-        // Guard stamina & blocking state
         var guardBrokenTimer = max(0f, currentState.guardBrokenTimer - dt)
         var isBlocking = currentState.isBlocking && blockInputHeld && guardBrokenTimer <= 0f
         var blockHeldTime = if (isBlocking) currentState.blockHeldTime + dt else 0f
@@ -506,14 +542,12 @@ class BerserkEngine(
         var screenShake = max(0f, currentState.screenShake - dt * 2.5f)
         var waveBannerTimer = max(0f, currentState.waveBannerTimer - dt)
 
-        // Wave progression & creature rotation (hardest = Griffith)
         var currentPursuer = currentState.currentPursuer
         var waveNumber = currentState.waveNumber
         val waveDur = if (currentPursuer == PursuerType.GRIFFITH_FEMTO) WAVE_DURATION_SEC * 1.35f else WAVE_DURATION_SEC
         waveElapsedSec += dt
         val waveProgress = (waveElapsedSec / waveDur).coerceIn(0f, 1f)
 
-        // Biome transition & distance-based environmental evolution
         var currentBiome = currentState.currentBiome
         var previousBiome = currentState.previousBiome
         var biomeTransition = min(1f, currentState.biomeTransition + dt * 0.42f)
@@ -537,20 +571,7 @@ class BerserkEngine(
             }
         }
 
-        // Spawn obstacles ahead
-        obstacleCooldown -= dt
-        val obstacles = currentState.obstacles.mapNotNull { obs ->
-            val nx = obs.x - obstacleScrollSpeed * dt
-            if (nx + obs.width < -0.05f) null else obs.copy(x = nx)
-        }.toMutableList()
-
-        if (obstacleCooldown <= 0f) {
-            obstacles += spawnObstacle(currentPursuer)
-            val baseGap = (1.65f / speedMult).coerceIn(0.88f, 1.70f)
-            obstacleCooldown = baseGap + random.nextFloat() * 0.55f
-        }
-
-        // Pursuer fires projectiles from behind Guts!
+        // Pursuer fires projectiles from behind Guts
         val projectiles = currentState.projectiles.toMutableList()
         if (pursuerStaggerTimer <= 0f) {
             if (pendingBurstShots > 0) {
@@ -585,6 +606,35 @@ class BerserkEngine(
         val gutsTop = gutsY - gutsHeight
         val gutsBottom = gutsY
 
+        // Crying Orb pickup check!
+        var cryingOrbs = currentState.cryingOrbs
+        var runOrbsCollected = currentState.runOrbsCollected
+        val remainingOrbs = mutableListOf<OrbEntity>()
+        for (orb in orbs) {
+            val orbHit = abs(orb.x - gutsX) <= GUTS_WIDTH * 0.95f &&
+                orb.y >= gutsTop - 0.04f &&
+                orb.y <= gutsBottom + 0.03f
+            if (orbHit) {
+                cryingOrbs += orb.value
+                runOrbsCollected += orb.value
+                score += 25 * orb.value
+                events += EngineSoundEvent.ORB_PICKUP
+                particles += burstSparks(orb.x, orb.y, CrimsonGlow, 8)
+                particles += burstSparks(orb.x, orb.y, GoldBehelit, 4)
+                callouts += FloatingCallout(
+                    id = nextEntityId++,
+                    text = "+${orb.value} CRYING ORB",
+                    x = orb.x,
+                    y = orb.y - 0.04f,
+                    life = 0.7f,
+                    maxLife = 0.7f,
+                    color = CrimsonGlow,
+                )
+            } else {
+                remainingOrbs += orb
+            }
+        }
+
         var health = currentState.health
         var newInvuln = invulnTimer
         var parriesCount = currentState.parriesCount
@@ -592,7 +642,7 @@ class BerserkEngine(
         var vaultsCount = currentState.vaultsCount
         var hitThisFrame = false
 
-        // Check obstacle collisions (Dashing vaults/slices cleanly past obstacles!)
+        // Obstacle collisions & pillar vaults
         for (i in obstacles.indices) {
             val obs = obstacles[i]
             val obsLeft = obs.x
@@ -609,7 +659,6 @@ class BerserkEngine(
 
             if (overlaps) {
                 if (isDashing && !obs.vaulted) {
-                    // Shadow Dash cleanly slices past obstacles!
                     obstacles[i] = obs.copy(vaulted = true)
                     score += 35
                     vaultsCount++
@@ -617,7 +666,6 @@ class BerserkEngine(
                 } else if (!obs.vaulted && obs.kind == ObstacleKind.TOMBSTONE_PILLAR &&
                     gutsVy >= 0f && prevY <= obsTop + 0.04f
                 ) {
-                    // Landing on the rim of a Tombstone Pillar triggers a stylish spring-off Parkour Vault!
                     obstacles[i] = obs.copy(vaulted = true)
                     gutsVy = JUMP_VELOCITY * 0.88f
                     jumpsUsed = 1
@@ -629,7 +677,7 @@ class BerserkEngine(
                     particles += burstSparks(gutsX, obsTop, GoldBehelit, 10)
                     callouts += FloatingCallout(
                         id = nextEntityId++,
-                        text = "PILLAR VAULT +50",
+                        text = "VAULT +50",
                         x = gutsX,
                         y = obsTop - 0.05f,
                         life = 0.75f,
@@ -656,7 +704,7 @@ class BerserkEngine(
             }
         }
 
-        // Update projectiles & check block / parry / hit / reflected hit on pursuer
+        // Update projectiles & check manual block / Auto-Blocker Aegis / direct hit
         val updatedProjectiles = mutableListOf<ProjectileEntity>()
         for (proj in projectiles) {
             val nextAge = proj.age + dt
@@ -691,27 +739,28 @@ class BerserkEngine(
 
             if (moved.x > 1.15f) continue
 
-            // Rear Dragonslayer guard zone extends slightly behind Guts
-            val blockReachLeft = gutsLeft - 0.048f
-            val blockHit = isBlocking &&
-                moved.x + moved.radius >= blockReachLeft &&
+            val blockReachLeft = gutsLeft - 0.052f
+            val inGuardZone = moved.x + moved.radius >= blockReachLeft &&
                 moved.x - moved.radius <= gutsRight + 0.015f &&
-                moved.y + moved.radius >= gutsTop - 0.04f &&
-                moved.y - moved.radius <= gutsBottom + 0.02f
+                moved.y + moved.radius >= gutsTop - 0.045f &&
+                moved.y - moved.radius <= gutsBottom + 0.025f
 
-            if (blockHit) {
-                val isPerfectParry = blockHeldTime <= PARRY_WINDOW_SEC
+            if (inGuardZone && (isBlocking || autoBlockerActive)) {
+                val triggeredByAuto = !isBlocking && autoBlockerActive
+                val isPerfectParry = triggeredByAuto || blockHeldTime <= PARRY_WINDOW_SEC
                 if (isPerfectParry) {
                     parriesCount++
-                    score += 150
-                    guardStamina = min(1f, guardStamina + 0.22f)
-                    screenShake = max(screenShake, 0.7f)
+                    score += if (triggeredByAuto) 120 else 150
+                    if (!triggeredByAuto) {
+                        guardStamina = min(1f, guardStamina + 0.22f)
+                    }
+                    screenShake = max(screenShake, 0.65f)
                     events += EngineSoundEvent.PARRY
-                    particles += burstSparks(blockReachLeft + 0.02f, moved.y, DragonSilver, 18)
+                    particles += burstSparks(blockReachLeft + 0.02f, moved.y, DragonSilver, 16)
                     particles += burstSparks(blockReachLeft + 0.02f, moved.y, GoldBehelit, 8)
                     callouts += FloatingCallout(
                         id = nextEntityId++,
-                        text = "CLANG! PARRY +150",
+                        text = if (triggeredByAuto) "AEGIS AUTO-PARRY!" else "CLANG! PARRY +150",
                         x = gutsX - 0.02f,
                         y = gutsTop - 0.04f,
                         life = 0.9f,
@@ -746,7 +795,6 @@ class BerserkEngine(
                 continue
             }
 
-            // Direct hit on Guts if unblocked (Shadow Dash grants narrow i-frames!)
             val directHit = !isDashing &&
                 moved.x + moved.radius * 0.75f >= gutsLeft + 0.008f &&
                 moved.x - moved.radius * 0.75f <= gutsRight - 0.008f &&
@@ -777,7 +825,6 @@ class BerserkEngine(
             updatedProjectiles += moved
         }
 
-        // Check wave transition -> next anime creature & realm shift!
         if (waveElapsedSec >= waveDur && health > 0) {
             waveElapsedSec = 0f
             waveNumber++
@@ -820,7 +867,6 @@ class BerserkEngine(
             else -> GutsAction.RUNNING
         }
 
-        // Update & spawn afterimage ghosts during dash/vault/double-jump flip
         val afterimages = currentState.afterimages.mapNotNull { ghost ->
             val nl = ghost.life - dt
             if (nl <= 0f) null
@@ -841,14 +887,13 @@ class BerserkEngine(
                     flipAngleDeg = flipAngleDeg,
                     life = 0.22f,
                     maxLife = 0.22f,
-                    tint = if (isDashing) CrimsonGlow else DragonSilver,
+                    tint = if (isDashing) currentState.selectedGutsSkin.cloakAccent else currentState.selectedGutsSkin.swordBlade,
                 )
             }
         } else {
             afterimageSpawnAccum = 0f
         }
 
-        // Ambient weather motes drifting across the Eclipse sky
         val ambientMotes = currentState.ambientMotes.map { mote ->
             var nx = mote.x + (mote.vx - obstacleScrollSpeed * 0.35f) * dt
             var ny = mote.y + mote.vy * dt
@@ -877,6 +922,9 @@ class BerserkEngine(
             parriesCount = parriesCount,
             blocksCount = blocksCount,
             vaultsCount = vaultsCount,
+            cryingOrbs = cryingOrbs,
+            runOrbsCollected = runOrbsCollected,
+            autoBlockerRemainingSec = autoBlockerRemainingSec,
             health = health,
             guardStamina = guardStamina,
             guardBrokenTimer = guardBrokenTimer,
@@ -903,6 +951,7 @@ class BerserkEngine(
             speedMultiplier = speedMult,
             obstacles = obstacles,
             platforms = platforms,
+            orbs = remainingOrbs,
             projectiles = updatedProjectiles,
             particles = particles,
             afterimages = afterimages,
@@ -919,6 +968,227 @@ class BerserkEngine(
         )
     }
 
+    /**
+     * Spawns a cohesive multi-object "Big Route" matched to the current biome (plants, briars,
+     * ruins, bridges, canopies, and Crying Orb trails) rather than isolated random spikes.
+     * Returns the normalized horizontal width of the route.
+     */
+    private fun spawnParkourRoute(
+        biome: WorldBiome,
+        platforms: MutableList<PlatformEntity>,
+        obstacles: MutableList<ObstacleEntity>,
+        orbs: MutableList<OrbEntity>,
+    ): Float {
+        val startX = 1.08f
+        val platKind = when (biome) {
+            WorldBiome.TOWER_OF_CONVICTION -> PlatformKind.IRON_CATWALK
+            WorldBiome.CRYSTAL_DRAGON_KEEP, WorldBiome.ECLIPSE_ABYSS -> PlatformKind.CRYSTAL_BRIDGE
+            else -> PlatformKind.RUIN_LEDGE
+        }
+        val pattern = routeIndex % 5
+        routeIndex++
+
+        return when (pattern) {
+            // Route 1: Overpass Bridge above a dense ground Briar/Sword Patch + Orbs across top
+            0 -> {
+                platforms += PlatformEntity(
+                    id = nextEntityId++,
+                    kind = platKind,
+                    x = startX + 0.04f,
+                    y = GROUND_Y - 0.145f,
+                    width = 0.28f,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.IRON_SPIKES,
+                    x = startX + 0.14f,
+                    width = 0.068f,
+                    bottomY = GROUND_Y,
+                    height = 0.085f,
+                    biome = biome,
+                )
+                for (i in 0..2) {
+                    val ox = startX + 0.09f + i * 0.09f
+                    val oy = GROUND_Y - 0.21f
+                    orbs += OrbEntity(id = nextEntityId++, x = ox, y = oy, baseY = oy, phase = i * 0.9f)
+                }
+                0.42f
+            }
+
+            // Route 2: Double-Deck Stairway Climb over a Root Stump / Monument & Canopy Tunnel
+            1 -> {
+                platforms += PlatformEntity(
+                    id = nextEntityId++,
+                    kind = platKind,
+                    x = startX,
+                    y = GROUND_Y - 0.135f,
+                    width = 0.18f,
+                )
+                platforms += PlatformEntity(
+                    id = nextEntityId++,
+                    kind = platKind,
+                    x = startX + 0.22f,
+                    y = GROUND_Y - 0.23f,
+                    width = 0.24f,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.TOMBSTONE_PILLAR,
+                    x = startX + 0.19f,
+                    width = 0.052f,
+                    bottomY = GROUND_Y,
+                    height = 0.112f,
+                    biome = biome,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.HANGING_CHAINS,
+                    x = startX + 0.34f,
+                    width = 0.072f,
+                    bottomY = GROUND_Y - GUTS_SLIDE_HEIGHT - 0.018f,
+                    height = 0.28f,
+                    biome = biome,
+                )
+                for (i in 0..3) {
+                    val ox = startX + 0.25f + i * 0.065f
+                    val oy = GROUND_Y - 0.295f
+                    orbs += OrbEntity(id = nextEntityId++, x = ox, y = oy, baseY = oy, phase = i * 0.7f)
+                }
+                0.56f
+            }
+
+            // Route 3: Low Hanging Vine/Arch Tunnel -> Slide under for Orbs, then Vault Monument onto Ledge
+            2 -> {
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.HANGING_CHAINS,
+                    x = startX,
+                    width = 0.076f,
+                    bottomY = GROUND_Y - GUTS_SLIDE_HEIGHT - 0.018f,
+                    height = 0.28f,
+                    biome = biome,
+                )
+                orbs += OrbEntity(
+                    id = nextEntityId++,
+                    x = startX + 0.035f,
+                    y = GROUND_Y - 0.045f,
+                    baseY = GROUND_Y - 0.045f,
+                    phase = 0.2f,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.TOMBSTONE_PILLAR,
+                    x = startX + 0.22f,
+                    width = 0.050f,
+                    bottomY = GROUND_Y,
+                    height = 0.112f,
+                    biome = biome,
+                )
+                platforms += PlatformEntity(
+                    id = nextEntityId++,
+                    kind = platKind,
+                    x = startX + 0.31f,
+                    y = GROUND_Y - 0.165f,
+                    width = 0.22f,
+                )
+                orbs += OrbEntity(
+                    id = nextEntityId++,
+                    x = startX + 0.245f,
+                    y = GROUND_Y - 0.19f,
+                    baseY = GROUND_Y - 0.19f,
+                    phase = 1.1f,
+                )
+                orbs += OrbEntity(
+                    id = nextEntityId++,
+                    x = startX + 0.42f,
+                    y = GROUND_Y - 0.23f,
+                    baseY = GROUND_Y - 0.23f,
+                    phase = 2.0f,
+                )
+                0.60f
+            }
+
+            // Route 4: Twin Stepping Pillars + High Crystal/Stone Span
+            3 -> {
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.TOMBSTONE_PILLAR,
+                    x = startX,
+                    width = 0.048f,
+                    bottomY = GROUND_Y,
+                    height = 0.11f,
+                    biome = biome,
+                )
+                platforms += PlatformEntity(
+                    id = nextEntityId++,
+                    kind = platKind,
+                    x = startX + 0.13f,
+                    y = GROUND_Y - 0.175f,
+                    width = 0.22f,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.IRON_SPIKES,
+                    x = startX + 0.22f,
+                    width = 0.064f,
+                    bottomY = GROUND_Y,
+                    height = 0.084f,
+                    biome = biome,
+                )
+                orbs += OrbEntity(
+                    id = nextEntityId++,
+                    x = startX + 0.18f,
+                    y = GROUND_Y - 0.24f,
+                    baseY = GROUND_Y - 0.24f,
+                    phase = 0.4f,
+                )
+                orbs += OrbEntity(
+                    id = nextEntityId++,
+                    x = startX + 0.29f,
+                    y = GROUND_Y - 0.24f,
+                    baseY = GROUND_Y - 0.24f,
+                    phase = 1.3f,
+                )
+                0.46f
+            }
+
+            // Route 5: High-Low Split Route (Ground Thorn Briar + Overhead Hanging Vines + High Bridge)
+            else -> {
+                platforms += PlatformEntity(
+                    id = nextEntityId++,
+                    kind = platKind,
+                    x = startX + 0.03f,
+                    y = GROUND_Y - 0.155f,
+                    width = 0.30f,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.IRON_SPIKES,
+                    x = startX + 0.04f,
+                    width = 0.060f,
+                    bottomY = GROUND_Y,
+                    height = 0.082f,
+                    biome = biome,
+                )
+                obstacles += ObstacleEntity(
+                    id = nextEntityId++,
+                    kind = ObstacleKind.HANGING_CHAINS,
+                    x = startX + 0.24f,
+                    width = 0.068f,
+                    bottomY = GROUND_Y - GUTS_SLIDE_HEIGHT - 0.018f,
+                    height = 0.28f,
+                    biome = biome,
+                )
+                for (i in 0..2) {
+                    val ox = startX + 0.09f + i * 0.095f
+                    val oy = GROUND_Y - 0.22f
+                    orbs += OrbEntity(id = nextEntityId++, x = ox, y = oy, baseY = oy, phase = i * 0.8f)
+                }
+                0.46f
+            }
+        }
+    }
+
     private fun createInitialMotes(): List<AmbientMote> {
         return List(26) {
             AmbientMote(
@@ -929,59 +1199,6 @@ class BerserkEngine(
                 size = 2f + random.nextFloat() * 3.5f,
                 alpha = 0.25f + random.nextFloat() * 0.55f,
                 phase = random.nextFloat() * 6.28f,
-            )
-        }
-    }
-
-    private fun spawnPlatform(biome: WorldBiome): PlatformEntity {
-        val highTier = random.nextFloat() < 0.36f
-        val y = if (highTier) GROUND_Y - 0.23f else GROUND_Y - 0.145f
-        val width = 0.17f + random.nextFloat() * 0.11f
-        val kind = when (biome) {
-            WorldBiome.TOWER_OF_CONVICTION -> PlatformKind.IRON_CATWALK
-            WorldBiome.CRYSTAL_DRAGON_KEEP, WorldBiome.ECLIPSE_ABYSS -> PlatformKind.CRYSTAL_BRIDGE
-            else -> PlatformKind.RUIN_LEDGE
-        }
-        return PlatformEntity(
-            id = nextEntityId++,
-            kind = kind,
-            x = 1.08f,
-            y = y,
-            width = width,
-        )
-    }
-
-    private fun spawnObstacle(pursuer: PursuerType): ObstacleEntity {
-        val roll = random.nextFloat()
-        val kind = when {
-            roll < 0.36f -> ObstacleKind.IRON_SPIKES
-            roll < 0.68f -> ObstacleKind.TOMBSTONE_PILLAR
-            else -> ObstacleKind.HANGING_CHAINS
-        }
-        return when (kind) {
-            ObstacleKind.IRON_SPIKES -> ObstacleEntity(
-                id = nextEntityId++,
-                kind = kind,
-                x = 1.06f,
-                width = 0.048f,
-                bottomY = GROUND_Y,
-                height = 0.086f,
-            )
-            ObstacleKind.TOMBSTONE_PILLAR -> ObstacleEntity(
-                id = nextEntityId++,
-                kind = kind,
-                x = 1.06f,
-                width = 0.044f,
-                bottomY = GROUND_Y,
-                height = 0.115f,
-            )
-            ObstacleKind.HANGING_CHAINS -> ObstacleEntity(
-                id = nextEntityId++,
-                kind = kind,
-                x = 1.06f,
-                width = if (pursuer == PursuerType.GRIFFITH_FEMTO) 0.068f else 0.056f,
-                bottomY = GROUND_Y - GUTS_SLIDE_HEIGHT - 0.018f,
-                height = 0.28f,
             )
         }
     }

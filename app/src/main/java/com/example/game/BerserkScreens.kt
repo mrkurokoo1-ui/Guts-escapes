@@ -97,6 +97,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import androidx.compose.material.icons.filled.Settings
+import com.example.ui.theme.borderAccentFor
+import com.example.ui.theme.contrastTextFor
 import com.example.ui.theme.AshGrey
 import com.example.ui.theme.BoneParchment
 import com.example.ui.theme.CharcoalIron
@@ -117,9 +120,20 @@ fun BerserkAppRoot(
     onSelectStartingPursuer: (PursuerType) -> Unit,
     onStartGame: (PursuerType) -> Unit,
     onOpenBestiary: () -> Unit,
+    onOpenArmory: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
     onBackToTitle: () -> Unit,
     onTogglePause: () -> Unit,
     onToggleSound: () -> Unit,
+    onSetSfxVolume: (Float) -> Unit,
+    onSetHapticsEnabled: (Boolean) -> Unit,
+    onSetScreenShakeEnabled: (Boolean) -> Unit,
+    onSelectWallpaper: (AppWallpaper) -> Unit,
+    onSetUiButtonColor: (Long) -> Unit,
+    onBuyAutoBlocker: (Float, Int) -> Unit,
+    onSelectOrBuyGutsSkin: (GutsSkin) -> Unit,
+    onSelectOrBuyMonsterSkin: (MonsterSkin) -> Unit,
     onJump: () -> Unit,
     onSlideChanged: (Boolean) -> Unit,
     onDash: () -> Unit,
@@ -130,8 +144,8 @@ fun BerserkAppRoot(
     var lastParries by remember { mutableStateOf(0) }
     var lastHealth by remember { mutableStateOf(3) }
 
-    LaunchedEffect(state.parriesCount, state.health) {
-        if (state.parriesCount > lastParries || state.health < lastHealth) {
+    LaunchedEffect(state.parriesCount, state.health, state.hapticsEnabled) {
+        if (state.hapticsEnabled && (state.parriesCount > lastParries || state.health < lastHealth)) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
         lastParries = state.parriesCount
@@ -171,6 +185,8 @@ fun BerserkAppRoot(
                     onSelectPursuer = onSelectStartingPursuer,
                     onStartGame = { onStartGame(state.startingPursuer) },
                     onOpenBestiary = onOpenBestiary,
+                    onOpenArmory = onOpenArmory,
+                    onOpenSettings = onOpenSettings,
                     onToggleSound = onToggleSound,
                 )
             }
@@ -178,8 +194,34 @@ fun BerserkAppRoot(
             GameScreen.BESTIARY -> {
                 BackHandler(onBack = onBackToTitle)
                 BestiaryScreen(
+                    state = state,
                     onBack = onBackToTitle,
                     onChallengePursuer = onStartGame,
+                )
+            }
+
+            GameScreen.ARMORY -> {
+                BackHandler(onBack = onBackToTitle)
+                ArmoryScreen(
+                    state = state,
+                    onBack = onBackToTitle,
+                    onBuyAutoBlocker = onBuyAutoBlocker,
+                    onSelectOrBuyGutsSkin = onSelectOrBuyGutsSkin,
+                    onSelectOrBuyMonsterSkin = onSelectOrBuyMonsterSkin,
+                )
+            }
+
+            GameScreen.SETTINGS -> {
+                BackHandler(onBack = onCloseSettings)
+                SettingsScreen(
+                    state = state,
+                    onBack = onCloseSettings,
+                    onToggleSound = onToggleSound,
+                    onSetSfxVolume = onSetSfxVolume,
+                    onSetHapticsEnabled = onSetHapticsEnabled,
+                    onSetScreenShakeEnabled = onSetScreenShakeEnabled,
+                    onSelectWallpaper = onSelectWallpaper,
+                    onSetUiButtonColor = onSetUiButtonColor,
                 )
             }
 
@@ -224,6 +266,7 @@ fun BerserkAppRoot(
                             state = state,
                             onResume = onTogglePause,
                             onRestart = { onStartGame(state.startingPursuer) },
+                            onOpenSettings = onOpenSettings,
                             onTitle = onBackToTitle,
                         )
                     }
@@ -252,12 +295,18 @@ private fun TitleScreen(
     onSelectPursuer: (PursuerType) -> Unit,
     onStartGame: () -> Unit,
     onOpenBestiary: () -> Unit,
+    onOpenArmory: () -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleSound: () -> Unit,
 ) {
+    val uiBtnColor = Color(state.uiButtonColorArgb)
+    val uiBtnText = contrastTextFor(uiBtnColor)
+    val uiBtnBorder = borderAccentFor(uiBtnColor)
+
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
-            painter = painterResource(id = R.drawable.img_title_swordsman_1796831719336),
-            contentDescription = "Guts facing the Eclipse",
+            painter = painterResource(id = state.selectedWallpaper.drawableRes),
+            contentDescription = state.selectedWallpaper.displayName,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
@@ -267,8 +316,8 @@ private fun TitleScreen(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            EclipseObsidian.copy(alpha = 0.72f),
-                            EclipseObsidian.copy(alpha = 0.48f),
+                            EclipseObsidian.copy(alpha = 0.78f),
+                            uiBtnColor.copy(alpha = 0.12f),
                             EclipseObsidian.copy(alpha = 0.94f),
                         )
                     )
@@ -284,78 +333,137 @@ private fun TitleScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top bar with Sound toggle & Records summary
+            // Top bar: Records, Orbs, Quick Settings & Sound
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 760.dp),
+                    .widthIn(max = 780.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     RecordPill(label = stringResource(R.string.label_best), value = "${state.highScore}")
                     RecordPill(label = stringResource(R.string.label_distance), value = "${state.bestDistanceMeters}m")
-                    RecordPill(label = stringResource(R.string.label_parries), value = "${state.totalParries}")
+                    CryingOrbPill(orbs = state.cryingOrbs)
                 }
-                IconButton(
-                    onClick = onToggleSound,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .background(CharcoalIron.copy(alpha = 0.8f), CircleShape)
-                        .border(1.dp, ShadowSteel, CircleShape)
-                        .testTag("title_sound_button"),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = stringResource(R.string.action_sound_toggle),
-                        tint = BoneParchment,
-                    )
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .background(uiBtnColor.copy(alpha = 0.88f), CircleShape)
+                            .border(1.5.dp, uiBtnBorder, CircleShape)
+                            .testTag("title_settings_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = uiBtnText,
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .background(CharcoalIron.copy(alpha = 0.85f), CircleShape)
+                            .border(1.5.dp, uiBtnBorder.copy(alpha = 0.7f), CircleShape)
+                            .testTag("title_sound_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = stringResource(R.string.action_sound_toggle),
+                            tint = BoneParchment,
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isWide) 8.dp else 28.dp))
+            Spacer(modifier = Modifier.height(if (isWide) 8.dp else 20.dp))
 
-            // Title Emblem
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.widthIn(max = 620.dp),
+            // Framed Hero Card
+            Surface(
+                color = CharcoalIron.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.5.dp, uiBtnBorder.copy(alpha = 0.8f)),
+                modifier = Modifier.widthIn(max = 660.dp),
             ) {
-                Surface(
-                    color = DeepCrimsonContainer.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(1.dp, CrimsonGlow.copy(alpha = 0.7f)),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = if (isWide) 14.dp else 18.dp),
                 ) {
+                    Surface(
+                        color = uiBtnColor.copy(alpha = 0.28f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, uiBtnBorder),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.title_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BoneParchment,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = stringResource(R.string.title_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CrimsonGlow,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        text = "GUTS: ECLIPSE",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = if (isWide) 34.sp else 38.sp,
+                        ),
+                        color = BoneParchment,
+                        textAlign = TextAlign.Center,
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Leap across shattered ruins, weave through cursed flora & parry apostle fire with the Dragonslayer.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = DragonSilver,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = EclipseObsidian.copy(alpha = 0.78f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, ShadowSteel),
+                        ) {
+                            Text(
+                                text = "SKIN: ${state.selectedGutsSkin.displayName.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GoldBehelit,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        Surface(
+                            color = EclipseObsidian.copy(alpha = 0.78f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, ShadowSteel),
+                        ) {
+                            Text(
+                                text = state.selectedWallpaper.displayName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AshGrey,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "GUTS: ECLIPSE",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = if (isWide) 36.sp else 40.sp,
-                    ),
-                    color = BoneParchment,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Run, leap, slide & swing the Dragonslayer behind you to block apostle shots. Survive until Griffith descends.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AshGrey,
-                    textAlign = TextAlign.Center,
-                )
             }
 
-            Spacer(modifier = Modifier.height(if (isWide) 12.dp else 20.dp))
+            Spacer(modifier = Modifier.height(if (isWide) 10.dp else 18.dp))
 
             // Starting Pursuer selector
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.widthIn(max = 760.dp),
+                modifier = Modifier.widthIn(max = 780.dp),
             ) {
                 Text(
                     text = stringResource(R.string.action_choose_foe),
@@ -369,10 +477,10 @@ private fun TitleScreen(
                 ) {
                     items(PursuerType.entries) { pursuer ->
                         val selected = pursuer == state.startingPursuer
-                        val borderCol = if (selected) pursuer.accentColor else ShadowSteel
+                        val borderCol = if (selected) uiBtnBorder else ShadowSteel
                         Surface(
-                            color = if (selected) CharcoalIron else EclipseObsidian.copy(alpha = 0.78f),
-                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) CharcoalIron.copy(alpha = 0.94f) else EclipseObsidian.copy(alpha = 0.80f),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(if (selected) 2.dp else 1.dp, borderCol),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -403,52 +511,99 @@ private fun TitleScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Main CTAs
+            // Main Action Deck with user-customizable UI Button Color
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.widthIn(max = 460.dp),
+                modifier = Modifier.widthIn(max = 560.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Button(
+                    onClick = onStartGame,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = uiBtnColor,
+                        contentColor = uiBtnText,
+                    ),
+                    border = BorderStroke(2.dp, uiBtnBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("play_button"),
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "START RUN",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
-                        onClick = onStartGame,
+                        onClick = onOpenSettings,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CrimsonBlood,
-                            contentColor = BoneParchment,
+                            containerColor = uiBtnColor.copy(alpha = 0.88f),
+                            contentColor = uiBtnText,
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.5.dp, uiBtnBorder),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
-                            .weight(1.4f)
-                            .height(54.dp)
-                            .testTag("play_button"),
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("settings_button"),
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = stringResource(R.string.action_enter_eclipse),
+                            text = "SETTINGS",
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenArmory,
+                        border = BorderStroke(1.5.dp, GoldBehelit.copy(alpha = 0.85f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = CharcoalIron.copy(alpha = 0.72f),
+                            contentColor = GoldBehelit,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("armory_button"),
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "SHRINE",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
                         )
                     }
 
                     OutlinedButton(
                         onClick = onOpenBestiary,
-                        border = BorderStroke(1.5.dp, DragonSilver.copy(alpha = 0.7f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DragonSilver),
-                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.5.dp, DragonSilver.copy(alpha = 0.75f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = CharcoalIron.copy(alpha = 0.72f),
+                            contentColor = DragonSilver,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(54.dp)
+                            .height(50.dp)
                             .testTag("bestiary_button"),
                     ) {
                         Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "BESTIARY",
                             style = MaterialTheme.typography.labelLarge,
@@ -457,10 +612,25 @@ private fun TitleScreen(
                     }
                 }
 
+                if (state.autoBlockerRemainingSec > 0f) {
+                    Surface(
+                        color = GoldBehelit.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, GoldBehelit),
+                    ) {
+                        Text(
+                            text = "AEGIS AUTO-BLOCKER READY: ${formatTimer(state.autoBlockerRemainingSec)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GoldBehelit,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
                 Text(
                     text = stringResource(R.string.label_controls_hint),
                     style = MaterialTheme.typography.labelSmall,
-                    color = DragonSilver.copy(alpha = 0.8f),
+                    color = DragonSilver.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -615,10 +785,17 @@ private fun GameHudOverlay(
                             color = GoldBehelit,
                         )
                         Text(
-                            text = "${state.distanceMeters}m · ${state.parriesCount}P",
+                            text = "${state.distanceMeters}m · ${state.cryingOrbs} Orbs",
                             style = MaterialTheme.typography.labelSmall,
                             color = AshGrey,
                         )
+                        if (state.autoBlockerRemainingSec > 0f) {
+                            Text(
+                                text = "AEGIS ${formatTimer(state.autoBlockerRemainingSec)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = GoldBehelit,
+                            )
+                        }
                     }
                 }
 
@@ -880,8 +1057,13 @@ private fun PauseOverlay(
     state: GameUiState,
     onResume: () -> Unit,
     onRestart: () -> Unit,
+    onOpenSettings: () -> Unit,
     onTitle: () -> Unit,
 ) {
+    val uiBtnColor = Color(state.uiButtonColorArgb)
+    val uiBtnText = contrastTextFor(uiBtnColor)
+    val uiBtnBorder = borderAccentFor(uiBtnColor)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -890,7 +1072,7 @@ private fun PauseOverlay(
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = CharcoalIron),
-            border = BorderStroke(1.5.dp, CrimsonBlood),
+            border = BorderStroke(1.5.dp, uiBtnBorder),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .padding(24.dp)
@@ -914,13 +1096,29 @@ private fun PauseOverlay(
                 )
                 Button(
                     onClick = onResume,
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonBlood),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = uiBtnColor,
+                        contentColor = uiBtnText,
+                    ),
+                    border = BorderStroke(1.5.dp, uiBtnBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("resume_button"),
                 ) {
                     Text(stringResource(R.string.action_resume), style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    border = BorderStroke(1.dp, uiBtnBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pause_settings_button"),
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = null, tint = BoneParchment, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("SETTINGS & THEME", style = MaterialTheme.typography.labelLarge, color = BoneParchment)
                 }
                 OutlinedButton(
                     onClick = onRestart,
@@ -953,6 +1151,10 @@ private fun GameOverOverlay(
     onRetry: () -> Unit,
     onTitle: () -> Unit,
 ) {
+    val uiBtnColor = Color(state.uiButtonColorArgb)
+    val uiBtnText = contrastTextFor(uiBtnColor)
+    val uiBtnBorder = borderAccentFor(uiBtnColor)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -961,7 +1163,7 @@ private fun GameOverOverlay(
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = CharcoalIron),
-            border = BorderStroke(2.dp, CrimsonGlow),
+            border = BorderStroke(2.dp, uiBtnBorder),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .padding(20.dp)
@@ -992,7 +1194,7 @@ private fun GameOverOverlay(
                 ) {
                     StatCell("SOULS", "${state.score}", GoldBehelit)
                     StatCell("DISTANCE", "${state.distanceMeters}m", BoneParchment)
-                    StatCell("PARRIES", "${state.parriesCount}", DragonSilver)
+                    StatCell("ORBS", "+${state.runOrbsCollected}", CrimsonGlow)
                 }
 
                 if (state.score >= state.highScore && state.score > 0) {
@@ -1012,7 +1214,11 @@ private fun GameOverOverlay(
 
                 Button(
                     onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonBlood),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = uiBtnColor,
+                        contentColor = uiBtnText,
+                    ),
+                    border = BorderStroke(1.5.dp, uiBtnBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -1048,13 +1254,19 @@ private fun StatCell(label: String, value: String, color: Color) {
 
 @Composable
 private fun BestiaryScreen(
+    state: GameUiState,
     onBack: () -> Unit,
     onChallengePursuer: (PursuerType) -> Unit,
 ) {
+    val monsterSkin = state.selectedMonsterSkin
+    val uiBtnColor = Color(state.uiButtonColorArgb)
+    val uiBtnText = contrastTextFor(uiBtnColor)
+    val uiBtnBorder = borderAccentFor(uiBtnColor)
+
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
-            painter = painterResource(id = R.drawable.img_eclipse_backdrop_1796831719081),
-            contentDescription = "Eclipse Battlefield",
+            painter = painterResource(id = state.selectedWallpaper.drawableRes),
+            contentDescription = state.selectedWallpaper.displayName,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
@@ -1083,7 +1295,7 @@ private fun BestiaryScreen(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .background(CharcoalIron, CircleShape)
-                        .border(1.dp, ShadowSteel, CircleShape)
+                        .border(1.5.dp, uiBtnBorder, CircleShape)
                         .testTag("bestiary_back_button"),
                 ) {
                     Icon(
@@ -1129,7 +1341,7 @@ private fun BestiaryScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Live procedural monster preview
+                            // Live procedural pixel monster preview
                             Box(
                                 modifier = Modifier
                                     .size(72.dp)
@@ -1144,6 +1356,7 @@ private fun BestiaryScreen(
                                         groundY = size.height * 0.86f,
                                         unit = size.height * 0.72f,
                                         animPhase = 0.6f,
+                                        monsterSkin = monsterSkin,
                                     )
                                 }
                             }
@@ -1186,9 +1399,10 @@ private fun BestiaryScreen(
                             Button(
                                 onClick = { onChallengePursuer(pursuer) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isGriffith) FemtoViolet else CrimsonBlood,
-                                    contentColor = BoneParchment,
+                                    containerColor = if (isGriffith) FemtoViolet else uiBtnColor,
+                                    contentColor = if (isGriffith) BoneParchment else uiBtnText,
                                 ),
+                                border = if (!isGriffith) BorderStroke(1.dp, uiBtnBorder) else null,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("challenge_${pursuer.name.lowercase()}"),

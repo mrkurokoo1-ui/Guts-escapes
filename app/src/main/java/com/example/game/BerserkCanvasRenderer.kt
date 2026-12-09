@@ -10,6 +10,7 @@ import com.example.game.render.drawCallouts
 import com.example.game.render.drawEvolvingWorld
 import com.example.game.render.drawGuts
 import com.example.game.render.drawObstacles
+import com.example.game.render.drawOrbs
 import com.example.game.render.drawParticles
 import com.example.game.render.drawPlatforms
 import com.example.game.render.drawProjectiles
@@ -27,7 +28,7 @@ fun BerserkGameCanvas(
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val shakeMag = state.screenShake * 10f
+        val shakeMag = if (state.screenShakeEnabled) state.screenShake * 10f else 0f
         val shakeX = if (shakeMag > 0.2f) sin(state.runCycle * 19f) * shakeMag else 0f
         val shakeY = if (shakeMag > 0.2f) cos(state.runCycle * 23f) * shakeMag * 0.7f else 0f
 
@@ -37,10 +38,11 @@ fun BerserkGameCanvas(
         drawEvolvingWorld(w, h, state)
         drawPlatforms(w, h, state.platforms, state)
         drawObstacles(w, h, state.obstacles)
+        drawOrbs(w, h, state.orbs)
         drawPursuer(w, h, state)
-        drawAfterimages(w, h, state.afterimages)
+        drawAfterimages(w, h, state.afterimages, state.selectedGutsSkin)
         drawGuts(w, h, state)
-        drawProjectiles(w, h, state.projectiles)
+        drawProjectiles(w, h, state.projectiles, state.selectedMonsterSkin)
         drawParticles(w, h, state.particles)
         drawCallouts(w, h, state.callouts, textMeasurer)
 

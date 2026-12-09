@@ -2,19 +2,13 @@ package com.example.game.render
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import com.example.game.AmbientMote
 import com.example.game.BerserkEngine
 import com.example.game.GameUiState
 import com.example.game.WorldBiome
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 internal fun DrawScope.drawEvolvingWorld(w: Float, h: Float, state: GameUiState) {
@@ -35,102 +29,82 @@ internal fun DrawScope.drawEvolvingWorld(w: Float, h: Float, state: GameUiState)
     val moteColor = lerp(prev.moteColor, curr.moteColor, t)
 
     val groundY = h * BerserkEngine.GROUND_Y
+    val pxUnit = (minOf(w, h) / 140f).coerceAtLeast(3f)
 
-    // 1. Multi-stop Eclipse Sky Gradient
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(skyTop, skyMid, skyHorizon, groundBottom),
-            startY = 0f,
-            endY = groundY,
-        ),
-        size = Size(w, groundY),
-    )
+    // 1. Stepped 16-bit Sky Bands (pixelated retro gradient bands!)
+    val bandCount = 10
+    val bandH = groundY / bandCount
+    for (b in 0 until bandCount) {
+        val frac = b.toFloat() / (bandCount - 1)
+        val bandColor = if (frac < 0.5f) {
+            lerp(skyTop, skyMid, frac * 2f)
+        } else {
+            lerp(skyMid, skyHorizon, (frac - 0.5f) * 2f)
+        }
+        drawRect(
+            color = bandColor,
+            topLeft = Offset(0f, b * bandH),
+            size = Size(w, bandH + 1f),
+        )
+    }
 
-    // Subtle atmospheric stars / astral dust high in sky
+    // 2. Pixel Stars / Astral Dust
     val starScroll = (state.worldScroll * w * 0.03f)
     for (i in 0 until 24) {
         val sx = (((i * 173 + 41) % 1000) / 1000f * w - starScroll + w * 4f) % w
         val sy = (((i * 257 + 19) % 1000) / 1000f) * groundY * 0.55f
-        val twinkle = 0.25f + 0.45f * (0.5f + 0.5f * sin(state.runCycle * 0.4f + i))
-        drawCircle(
-            color = coronaColor.copy(alpha = twinkle * 0.45f),
-            radius = if (i % 4 == 0) 2.4f else 1.4f,
-            center = Offset(sx, sy),
+        val twinkle = if (((state.runCycle * 1.8f + i).toInt() % 3) == 0) 0.7f else 0.35f
+        val sz = if (i % 4 == 0) pxUnit * 1.2f else pxUnit * 0.75f
+        drawRect(
+            color = coronaColor.copy(alpha = twinkle * 0.55f),
+            topLeft = Offset(sx, sy),
+            size = Size(sz, sz),
         )
     }
 
-    // 2. The Eclipse Sun with Solar Corona & Astral Halo
+    // 3. Stepped Pixel Eclipse Sun!
     val sunCenter = Offset(w * 0.68f, h * 0.24f)
     val sunRadius = minOf(w, h) * 0.105f
-    val pulse = 1f + sin(state.runCycle * 0.45f) * 0.06f
+    val sunGridPx = (sunRadius * 2f / 14f).coerceAtLeast(4f)
+    val sunOriginX = sunCenter.x - 7f * sunGridPx
+    val sunOriginY = sunCenter.y - 7f * sunGridPx
 
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                coronaColor.copy(alpha = 0.72f),
-                coronaColor.copy(alpha = 0.24f),
-                Color.Transparent,
-            ),
-            center = sunCenter,
-            radius = sunRadius * 2.9f * pulse,
-        ),
-        center = sunCenter,
-        radius = sunRadius * 2.9f * pulse,
-    )
-
-    // Solar prominence rays around the Eclipse
-    val rayCount = 12
-    for (i in 0 until rayCount) {
-        val angle = (i * (2f * PI.toFloat() / rayCount)) + state.runCycle * 0.025f
-        val inner = sunRadius * 1.04f
-        val outer = sunRadius * (1.28f + 0.16f * sin(state.runCycle * 0.7f + i * 1.3f))
-        drawLine(
-            color = coronaColor.copy(alpha = 0.55f),
-            start = Offset(sunCenter.x + cos(angle) * inner, sunCenter.y + sin(angle) * inner),
-            end = Offset(sunCenter.x + cos(angle) * outer, sunCenter.y + sin(angle) * outer),
-            strokeWidth = 2.6f,
-            cap = StrokeCap.Round,
-        )
-    }
-
-    drawCircle(color = coronaColor, radius = sunRadius * 1.09f, center = sunCenter)
-    drawCircle(color = Color(0xFF040307), radius = sunRadius, center = sunCenter)
-
-    // Outer arcane ring for Abyss / Conviction / Caldera
-    if (curr == WorldBiome.ECLIPSE_ABYSS || curr == WorldBiome.CRYSTAL_DRAGON_KEEP) {
-        drawCircle(
-            color = coronaColor.copy(alpha = 0.35f),
-            radius = sunRadius * 1.55f,
-            center = sunCenter,
-            style = Stroke(width = 1.6f),
-        )
-    }
-
-    // 3. Far Parallax Layer (changes geometry per active biome!)
-    drawFarParallaxLayer(w, h, groundY, state.worldScroll, curr, farColor, coronaColor)
-
-    // 4. Midground Parallax Layer (swords, gnarled swamp trees, gibbets, crystals, monoliths)
-    drawMidParallaxLayer(w, h, groundY, state.worldScroll, curr, midColor, rimColor)
-
-    // 5. Rolling Horizon Mist Band
+    // Pixelated corona square halo
     drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color.Transparent, mistColor.copy(alpha = 0.28f), mistColor.copy(alpha = 0.52f)),
-            startY = groundY - h * 0.16f,
-            endY = groundY,
+        color = coronaColor.copy(alpha = 0.22f),
+        topLeft = Offset(sunOriginX - sunGridPx * 2f, sunOriginY - sunGridPx * 2f),
+        size = Size(18f * sunGridPx, 18f * sunGridPx),
+    )
+    drawPixelSprite(
+        rows = ECLIPSE_SUN_SPRITE,
+        palette = mapOf(
+            'c' to coronaColor,
+            'd' to Color(0xFF040307),
+            'g' to coronaColor.copy(alpha = 0.5f),
         ),
-        topLeft = Offset(0f, groundY - h * 0.16f),
-        size = Size(w, h * 0.16f),
+        originX = sunOriginX,
+        originY = sunOriginY,
+        pixelSize = sunGridPx,
     )
 
-    // 6. Ambient Drifting Weather Motes (embers, spores, ash, astral dust)
-    drawAmbientMotes(w, h, state.ambientMotes, moteColor)
+    // 4. Stepped Pixel Far Parallax Layer
+    drawPixelFarLayer(w, h, groundY, state.worldScroll, curr, farColor, coronaColor, pxUnit)
 
-    // 7. Detailed Cursed Ground & Stone Slabs
-    drawCursedGround(w, h, groundY, state.worldScroll, groundTop, groundBottom, rimColor)
+    // 5. Pixel Midground Plants / Trees / Ruined Pillars / Swords
+    drawPixelMidLayer(w, h, groundY, state.worldScroll, curr, midColor, rimColor, pxUnit)
+
+    // 6. Stepped Horizon Mist Strip
+    drawRect(mistColor.copy(alpha = 0.22f), Offset(0f, groundY - pxUnit * 7f), Size(w, pxUnit * 4f))
+    drawRect(mistColor.copy(alpha = 0.40f), Offset(0f, groundY - pxUnit * 3f), Size(w, pxUnit * 3f))
+
+    // 7. Square Pixel Weather Motes
+    drawAmbientMotes(w, h, state.ambientMotes, moteColor, pxUnit)
+
+    // 8. Pixel Brick & Grass/Moss Ground
+    drawPixelGround(w, h, groundY, state.worldScroll, groundTop, groundBottom, rimColor, pxUnit)
 }
 
-private fun DrawScope.drawFarParallaxLayer(
+private fun DrawScope.drawPixelFarLayer(
     w: Float,
     h: Float,
     groundY: Float,
@@ -138,109 +112,49 @@ private fun DrawScope.drawFarParallaxLayer(
     biome: WorldBiome,
     farColor: Color,
     accentColor: Color,
+    px: Float,
 ) {
-    val farSpan = w * 0.34f
+    val farSpan = w * 0.32f
     val farOffset = (worldScroll * w * 0.13f) % farSpan
     var rx = -farOffset - farSpan
     var idx = 0
 
     while (rx < w + farSpan) {
-        val hFactor = 0.15f + ((idx * 37) % 10) * 0.017f
+        val hFactor = 0.14f + ((idx * 37) % 8) * 0.018f
         val peakH = h * hFactor
-        val peakW = farSpan * 0.85f
+        val blockW = farSpan * 0.72f
 
         when (biome) {
             WorldBiome.TOWER_OF_CONVICTION -> {
-                // Tall jagged gothic cathedral towers & flying buttresses
-                val towerW = peakW * 0.42f
-                val towerX = rx + peakW * 0.2f
-                val towerPath = Path().apply {
-                    moveTo(towerX, groundY)
-                    lineTo(towerX + towerW * 0.08f, groundY - peakH * 0.72f)
-                    lineTo(towerX + towerW * 0.5f, groundY - peakH * 1.15f)
-                    lineTo(towerX + towerW * 0.92f, groundY - peakH * 0.72f)
-                    lineTo(towerX + towerW, groundY)
-                    close()
-                }
-                drawPath(towerPath, farColor)
-                // Narrow glowing cathedral lancet window
-                if (idx % 2 == 0) {
-                    drawLine(
-                        color = accentColor.copy(alpha = 0.28f),
-                        start = Offset(towerX + towerW * 0.5f, groundY - peakH * 0.62f),
-                        end = Offset(towerX + towerW * 0.5f, groundY - peakH * 0.40f),
-                        strokeWidth = 3f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-
-            WorldBiome.ASTRAL_MIRE -> {
-                // Twisted swamp canopy mounds & gnarled ancient tree trunks
-                val mound = Path().apply {
-                    moveTo(rx, groundY)
-                    quadraticTo(rx + peakW * 0.25f, groundY - peakH * 0.65f, rx + peakW * 0.5f, groundY - peakH * 0.52f)
-                    quadraticTo(rx + peakW * 0.78f, groundY - peakH * 0.85f, rx + peakW, groundY)
-                    close()
-                }
-                drawPath(mound, farColor)
-            }
-
-            WorldBiome.CRYSTAL_DRAGON_KEEP -> {
-                // Sharp volcanic crags & giant faceted crystal clusters
-                val crag = Path().apply {
-                    moveTo(rx, groundY)
-                    lineTo(rx + peakW * 0.18f, groundY - peakH * 0.62f)
-                    lineTo(rx + peakW * 0.42f, groundY - peakH * 1.12f)
-                    lineTo(rx + peakW * 0.60f, groundY - peakH * 0.55f)
-                    lineTo(rx + peakW * 0.78f, groundY - peakH * 0.88f)
-                    lineTo(rx + peakW, groundY)
-                    close()
-                }
-                drawPath(crag, farColor)
-                drawLine(
-                    color = accentColor.copy(alpha = 0.25f),
-                    start = Offset(rx + peakW * 0.42f, groundY - peakH * 1.12f),
-                    end = Offset(rx + peakW * 0.48f, groundY - peakH * 0.55f),
-                    strokeWidth = 2f,
-                )
+                val tw = blockW * 0.45f
+                val tx = rx + blockW * 0.22f
+                drawRect(farColor, Offset(tx, groundY - peakH * 0.85f), Size(tw, peakH * 0.85f))
+                drawRect(farColor, Offset(tx + tw * 0.2f, groundY - peakH * 1.1f), Size(tw * 0.6f, peakH * 0.25f))
+                drawRect(farColor, Offset(tx + tw * 0.4f, groundY - peakH * 1.25f), Size(tw * 0.2f, peakH * 0.15f))
+                drawRect(accentColor.copy(alpha = 0.35f), Offset(tx + tw * 0.44f, groundY - peakH * 0.65f), Size(px * 1.4f, px * 4f))
             }
 
             WorldBiome.ECLIPSE_ABYSS -> {
-                // Towering Eclipse monoliths / Giant God Hand finger silhouettes!
-                val monoW = peakW * 0.26f
-                val mx = rx + peakW * 0.35f
-                val mono = Path().apply {
-                    moveTo(mx, groundY)
-                    lineTo(mx + monoW * 0.15f, groundY - peakH * 1.05f)
-                    lineTo(mx + monoW * 0.5f, groundY - peakH * 1.22f)
-                    lineTo(mx + monoW * 0.85f, groundY - peakH * 1.02f)
-                    lineTo(mx + monoW, groundY)
-                    close()
-                }
-                drawPath(mono, farColor)
-                drawPath(mono, accentColor.copy(alpha = 0.22f), style = Stroke(1.6f))
+                val mw = blockW * 0.32f
+                val mx = rx + blockW * 0.3f
+                drawRect(farColor, Offset(mx, groundY - peakH * 1.1f), Size(mw, peakH * 1.1f))
+                drawRect(farColor, Offset(mx + mw * 0.2f, groundY - peakH * 1.25f), Size(mw * 0.6f, peakH * 0.15f))
+                drawRect(accentColor.copy(alpha = 0.28f), Offset(mx, groundY - peakH * 1.1f), Size(px, peakH * 1.1f))
             }
 
-            WorldBiome.CURSED_MOOR -> {
-                // Jagged gothic hills & shattered citadel spires
-                val path = Path().apply {
-                    moveTo(rx, groundY)
-                    lineTo(rx + peakW * 0.22f, groundY - peakH * 0.68f)
-                    lineTo(rx + peakW * 0.48f, groundY - peakH)
-                    lineTo(rx + peakW * 0.76f, groundY - peakH * 0.60f)
-                    lineTo(rx + peakW, groundY)
-                    close()
-                }
-                drawPath(path, farColor)
+            else -> {
+                // Stepped 3-tier pixel mountains / canopy ridges
+                drawRect(farColor, Offset(rx, groundY - peakH * 0.45f), Size(blockW, peakH * 0.45f))
+                drawRect(farColor, Offset(rx + blockW * 0.18f, groundY - peakH * 0.75f), Size(blockW * 0.64f, peakH * 0.30f))
+                drawRect(farColor, Offset(rx + blockW * 0.36f, groundY - peakH), Size(blockW * 0.28f, peakH * 0.25f))
             }
         }
-        rx += farSpan * 0.78f
+        rx += farSpan * 0.82f
         idx++
     }
 }
 
-private fun DrawScope.drawMidParallaxLayer(
+private fun DrawScope.drawPixelMidLayer(
     w: Float,
     h: Float,
     groundY: Float,
@@ -248,70 +162,53 @@ private fun DrawScope.drawMidParallaxLayer(
     biome: WorldBiome,
     midColor: Color,
     accentColor: Color,
+    px: Float,
 ) {
-    val midSpan = w * 0.24f
+    val midSpan = w * 0.22f
     val midOffset = (worldScroll * w * 0.38f) % midSpan
     var mx = -midOffset - midSpan
     var idx = 0
 
     while (mx < w + midSpan) {
-        val propH = h * (0.075f + ((idx * 29) % 7) * 0.014f)
-        val px = mx + midSpan * 0.25f
+        val propH = h * (0.08f + ((idx * 29) % 6) * 0.015f)
+        val xPos = mx + midSpan * 0.28f
 
         when (biome) {
-            WorldBiome.CURSED_MOOR -> {
-                // Hill of Swords: slanted battlefield blades & ragged banners
-                drawLine(midColor, Offset(px, groundY), Offset(px + 8f, groundY - propH), strokeWidth = 4.5f)
-                drawLine(midColor, Offset(px - 7f, groundY - propH * 0.66f), Offset(px + 13f, groundY - propH * 0.70f), strokeWidth = 3.2f)
-                if (idx % 3 == 0) {
-                    val banner = Path().apply {
-                        moveTo(px + 6f, groundY - propH * 0.85f)
-                        lineTo(px + 22f, groundY - propH * 0.75f)
-                        lineTo(px + 14f, groundY - propH * 0.55f)
-                        close()
-                    }
-                    drawPath(banner, accentColor.copy(alpha = 0.35f))
-                }
+            WorldBiome.ASTRAL_MIRE -> {
+                // Pixel gnarled swamp trees & spore bushes
+                drawRect(midColor, Offset(xPos, groundY - propH), Size(px * 2.2f, propH))
+                drawRect(midColor, Offset(xPos - px * 3f, groundY - propH * 0.78f), Size(px * 8f, px * 2.4f))
+                drawRect(accentColor.copy(alpha = 0.6f), Offset(xPos + px * 3.5f, groundY - propH * 0.86f), Size(px * 1.6f, px * 1.6f))
             }
 
-            WorldBiome.ASTRAL_MIRE -> {
-                // Crooked dead mire trees & glowing swamp spore bulbs
-                drawLine(midColor, Offset(px, groundY), Offset(px - 6f, groundY - propH), strokeWidth = 5.5f, cap = StrokeCap.Round)
-                drawLine(midColor, Offset(px - 4f, groundY - propH * 0.65f), Offset(px + 14f, groundY - propH * 0.92f), strokeWidth = 3f, cap = StrokeCap.Round)
-                drawCircle(accentColor.copy(alpha = 0.55f), radius = 3.5f, center = Offset(px + 14f, groundY - propH * 0.92f))
+            WorldBiome.CURSED_MOOR -> {
+                // Pixel battlefield swords & wild dark shrubs
+                drawRect(midColor, Offset(xPos, groundY - propH), Size(px * 1.5f, propH))
+                drawRect(midColor, Offset(xPos - px * 2f, groundY - propH * 0.72f), Size(px * 5.5f, px * 1.4f))
+                if (idx % 2 == 0) {
+                    drawRect(Color(0xFF28462C).copy(alpha = 0.7f), Offset(xPos + px * 4f, groundY - px * 3f), Size(px * 4f, px * 3f))
+                }
             }
 
             WorldBiome.TOWER_OF_CONVICTION -> {
-                // Iron gibbet posts & broken gothic arches
-                drawLine(midColor, Offset(px, groundY), Offset(px, groundY - propH * 1.1f), strokeWidth = 5f)
-                drawLine(midColor, Offset(px, groundY - propH * 1.05f), Offset(px + 20f, groundY - propH * 1.05f), strokeWidth = 4f)
-                drawCircle(accentColor.copy(alpha = 0.35f), radius = 5f, center = Offset(px + 18f, groundY - propH * 0.78f), style = Stroke(2f))
+                // Pixel iron gibbet posts
+                drawRect(midColor, Offset(xPos, groundY - propH * 1.1f), Size(px * 1.8f, propH * 1.1f))
+                drawRect(midColor, Offset(xPos, groundY - propH * 1.1f), Size(px * 6f, px * 1.6f))
+                drawRect(accentColor.copy(alpha = 0.45f), Offset(xPos + px * 4.5f, groundY - propH * 0.82f), Size(px * 2f, px * 2.5f))
             }
 
             WorldBiome.CRYSTAL_DRAGON_KEEP -> {
-                // Glowing corundum crystal shards erupting from ground
-                val shard = Path().apply {
-                    moveTo(px - 7f, groundY)
-                    lineTo(px + 3f, groundY - propH)
-                    lineTo(px + 12f, groundY)
-                    close()
-                }
-                drawPath(shard, midColor)
-                drawPath(shard, accentColor.copy(alpha = 0.45f), style = Stroke(1.8f))
+                // Stepped pixel crystal spires
+                drawRect(midColor, Offset(xPos - px * 2f, groundY - propH * 0.55f), Size(px * 5f, propH * 0.55f))
+                drawRect(midColor, Offset(xPos - px, groundY - propH), Size(px * 3f, propH * 0.45f))
+                drawRect(accentColor.copy(alpha = 0.5f), Offset(xPos, groundY - propH), Size(px, propH * 0.85f))
             }
 
             WorldBiome.ECLIPSE_ABYSS -> {
-                // Floating jagged astral obelisk shards
-                val floatY = groundY - propH * 0.65f + sin(worldScroll * 4f + idx) * 6f
-                val obelisk = Path().apply {
-                    moveTo(px, floatY - propH * 0.45f)
-                    lineTo(px + 8f, floatY)
-                    lineTo(px, floatY + propH * 0.35f)
-                    lineTo(px - 8f, floatY)
-                    close()
-                }
-                drawPath(obelisk, midColor)
-                drawPath(obelisk, accentColor.copy(alpha = 0.5f), style = Stroke(1.6f))
+                // Floating pixel astral monoliths
+                val floatY = groundY - propH * 0.65f + sin(worldScroll * 4f + idx) * px * 1.5f
+                drawRect(midColor, Offset(xPos - px * 1.5f, floatY - propH * 0.4f), Size(px * 3.5f, propH * 0.75f))
+                drawRect(accentColor.copy(alpha = 0.55f), Offset(xPos - px * 1.5f, floatY - propH * 0.4f), Size(px, propH * 0.75f))
             }
         }
         mx += midSpan
@@ -324,18 +221,20 @@ private fun DrawScope.drawAmbientMotes(
     h: Float,
     motes: List<AmbientMote>,
     moteColor: Color,
+    px: Float,
 ) {
     for (m in motes) {
         val pulse = 0.65f + 0.35f * sin(m.phase)
-        drawCircle(
+        val sz = (m.size * 1.1f).coerceAtLeast(px * 0.6f)
+        drawRect(
             color = moteColor.copy(alpha = (m.alpha * pulse).coerceIn(0f, 1f)),
-            radius = m.size,
-            center = Offset(m.x * w, m.y * h),
+            topLeft = Offset(m.x * w, m.y * h),
+            size = Size(sz, sz),
         )
     }
 }
 
-private fun DrawScope.drawCursedGround(
+private fun DrawScope.drawPixelGround(
     w: Float,
     h: Float,
     groundY: Float,
@@ -343,59 +242,50 @@ private fun DrawScope.drawCursedGround(
     groundTop: Color,
     groundBottom: Color,
     rimColor: Color,
+    px: Float,
 ) {
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(groundTop, groundBottom),
-            startY = groundY,
-            endY = h,
-        ),
-        topLeft = Offset(0f, groundY),
-        size = Size(w, h - groundY),
-    )
+    // Ground base layers (stepped pixel strata)
+    val groundH = h - groundY
+    drawRect(groundBottom, Offset(0f, groundY), Size(w, groundH))
+    drawRect(groundTop, Offset(0f, groundY), Size(w, groundH * 0.42f))
+    drawRect(rimColor.copy(alpha = 0.92f), Offset(0f, groundY), Size(w, px * 1.2f))
 
-    // Glowing horizon rim line + soft top glow
-    drawLine(
-        color = rimColor.copy(alpha = 0.9f),
-        start = Offset(0f, groundY),
-        end = Offset(w, groundY),
-        strokeWidth = 3.6f,
-    )
-    drawLine(
-        color = rimColor.copy(alpha = 0.25f),
-        start = Offset(0f, groundY + 4f),
-        end = Offset(w, groundY + 4f),
-        strokeWidth = 6f,
-    )
-
-    // Beveled stone pavers, cracks, and glowing fissures
-    val tileW = w * 0.13f
+    // Pixelated stone blocks & surface grass/moss tufts
+    val tileW = w * 0.12f
     val scrollPx = (worldScroll * w) % tileW
     var x = -scrollPx
-    var tileIdx = 0
+    var idx = 0
     while (x < w + tileW) {
-        drawLine(
-            color = Color.White.copy(alpha = 0.08f),
-            start = Offset(x + 4f, groundY + 8f),
-            end = Offset(x + tileW - 10f, groundY + 8f),
-            strokeWidth = 2f,
-        )
-        drawLine(
-            color = Color.Black.copy(alpha = 0.55f),
-            start = Offset(x, groundY + 2f),
-            end = Offset(x - 16f, groundY + 34f),
-            strokeWidth = 2.6f,
-        )
-        if (tileIdx % 2 == 0) {
-            drawLine(
-                color = rimColor.copy(alpha = 0.30f),
-                start = Offset(x + tileW * 0.35f, groundY + 14f),
-                end = Offset(x + tileW * 0.62f, groundY + 22f),
-                strokeWidth = 2f,
-                cap = StrokeCap.Round,
-            )
+        // Brick seam
+        drawRect(Color.Black.copy(alpha = 0.55f), Offset(x, groundY + px * 1.5f), Size(px * 0.9f, px * 4f))
+        drawRect(Color.White.copy(alpha = 0.08f), Offset(x + px * 1.5f, groundY + px * 2.2f), Size(tileW * 0.65f, px * 0.9f))
+
+        // Second staggered brick row
+        drawRect(Color.Black.copy(alpha = 0.45f), Offset(x + tileW * 0.5f, groundY + px * 5.8f), Size(px * 0.9f, px * 4.5f))
+
+        // Tiny pixel grass / moss / crystal blades along rim
+        if (idx % 2 == 0) {
+            drawRect(rimColor.copy(alpha = 0.75f), Offset(x + tileW * 0.25f, groundY - px * 1.1f), Size(px * 1.2f, px * 1.2f))
+            drawRect(rimColor.copy(alpha = 0.6f), Offset(x + tileW * 0.25f + px * 1.6f, groundY - px * 0.8f), Size(px, px))
         }
         x += tileW
-        tileIdx++
+        idx++
     }
 }
+
+private val ECLIPSE_SUN_SPRITE = arrayOf(
+    "....cccccc....",
+    "..ccggggggcc..",
+    ".cggddddddggc.",
+    ".cgddddddddgc.",
+    "cgddddddddddgc",
+    "cgddddddddddgc",
+    "cgddddddddddgc",
+    "cgddddddddddgc",
+    "cgddddddddddgc",
+    "cgddddddddddgc",
+    ".cgddddddddgc.",
+    ".cggddddddggc.",
+    "..ccggggggcc..",
+    "....cccccc....",
+)

@@ -1,13 +1,8 @@
 package com.example.game.render
 
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -15,18 +10,21 @@ import com.example.game.AfterimageGhost
 import com.example.game.BerserkEngine
 import com.example.game.GameUiState
 import com.example.game.GutsAction
+import com.example.game.GutsSkin
 import com.example.game.ObstacleEntity
 import com.example.game.ObstacleKind
+import com.example.game.OrbEntity
 import com.example.game.PlatformEntity
 import com.example.game.PlatformKind
+import com.example.game.WorldBiome
 import com.example.ui.theme.BoneParchment
 import com.example.ui.theme.CrimsonBlood
 import com.example.ui.theme.CrimsonGlow
+import com.example.ui.theme.DragonFire
 import com.example.ui.theme.DragonSilver
 import com.example.ui.theme.EmeraldVenom
 import com.example.ui.theme.FemtoGlow
 import com.example.ui.theme.GoldBehelit
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -36,86 +34,71 @@ internal fun DrawScope.drawPlatforms(w: Float, h: Float, platforms: List<Platfor
         val top = plat.y * h
         val width = plat.width * w
         val thickness = plat.thickness * h
+        val px = (thickness / 4f).coerceAtLeast(3f)
 
-        // Drop shadow beneath platform
+        // Pixel drop shadow
         drawRect(
-            color = Color.Black.copy(alpha = 0.35f),
-            topLeft = Offset(left + 4f, top + thickness),
-            size = Size(width - 4f, 8f),
+            color = Color.Black.copy(alpha = 0.4f),
+            topLeft = Offset(left + px, top + thickness),
+            size = Size(width - px, px),
         )
 
-        when (plat.kind) {
-            PlatformKind.RUIN_LEDGE -> {
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF473C4B), Color(0xFF211B24)),
-                        startY = top,
-                        endY = top + thickness,
-                    ),
-                    topLeft = Offset(left, top),
-                    size = Size(width, thickness),
-                    cornerRadius = CornerRadius(5f, 5f),
-                )
-                // Bright walkable top ledge highlight
-                drawLine(
-                    color = DragonSilver.copy(alpha = 0.72f),
-                    start = Offset(left + 4f, top + 1.5f),
-                    end = Offset(left + width - 4f, top + 1.5f),
-                    strokeWidth = 2.6f,
-                    cap = StrokeCap.Round,
-                )
-                // Cracked stone masonry joints
-                val segments = 3
-                for (i in 1 until segments) {
-                    val jx = left + width * (i.toFloat() / segments)
-                    drawLine(Color(0xFF141017), Offset(jx, top + 2f), Offset(jx - 3f, top + thickness - 2f), 2f)
-                }
-            }
-
-            PlatformKind.IRON_CATWALK -> {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF3B3642), Color(0xFF1A171F)),
-                        startY = top,
-                        endY = top + thickness,
-                    ),
-                    topLeft = Offset(left, top),
-                    size = Size(width, thickness),
-                )
-                drawLine(GoldBehelit.copy(alpha = 0.75f), Offset(left, top + 1.5f), Offset(left + width, top + 1.5f), 2.5f)
-                // Rivets & truss zig-zag
-                val steps = 5
-                val sw = width / steps
-                for (i in 0 until steps) {
-                    val sx = left + i * sw
-                    drawLine(Color(0xFF595062), Offset(sx, top + thickness), Offset(sx + sw * 0.5f, top + 3f), 2f)
-                    drawLine(Color(0xFF595062), Offset(sx + sw * 0.5f, top + 3f), Offset(sx + sw, top + thickness), 2f)
-                }
-            }
-
-            PlatformKind.CRYSTAL_BRIDGE -> {
-                val bridgeColor = state.currentBiome.rimColor
-                val bridgePath = Path().apply {
-                    moveTo(left + 6f, top)
-                    lineTo(left + width - 6f, top)
-                    lineTo(left + width, top + thickness * 0.55f)
-                    lineTo(left + width - 12f, top + thickness)
-                    lineTo(left + 12f, top + thickness)
-                    lineTo(left, top + thickness * 0.55f)
-                    close()
-                }
-                drawPath(
-                    bridgePath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF2B1C3D), Color(0xFF120B1C)),
-                        startY = top,
-                        endY = top + thickness,
-                    ),
-                )
-                drawPath(bridgePath, bridgeColor.copy(alpha = 0.85f), style = Stroke(2.2f))
-                drawLine(Color.White.copy(alpha = 0.7f), Offset(left + 8f, top + 2f), Offset(left + width - 8f, top + 2f), 2f)
+        val (topTrim, bodyA, bodyB, accent) = when (plat.kind) {
+            PlatformKind.IRON_CATWALK -> listOf(GoldBehelit, Color(0xFF3E3846), Color(0xFF221E28), CrimsonBlood)
+            PlatformKind.CRYSTAL_BRIDGE -> listOf(state.currentBiome.rimColor, Color(0xFF2B1C3D), Color(0xFF150E22), Color.White)
+            PlatformKind.RUIN_LEDGE -> if (state.currentBiome == WorldBiome.ASTRAL_MIRE) {
+                listOf(Color(0xFF478C56), Color(0xFF3A2C22), Color(0xFF211812), EmeraldVenom)
+            } else {
+                listOf(DragonSilver, Color(0xFF473E4D), Color(0xFF251F2A), Color(0xFF3C6E47))
             }
         }
+
+        // Main chunky pixel-brick span
+        drawRect(bodyB, Offset(left, top), Size(width, thickness))
+        drawRect(topTrim, Offset(left, top), Size(width, px))
+
+        val brickW = px * 3f
+        var bx = left
+        var idx = 0
+        while (bx < left + width - px) {
+            val bw = (brickW).coerceAtMost(left + width - bx - 2f)
+            if (idx % 2 == 0) {
+                drawRect(bodyA, Offset(bx + 2f, top + px), Size(bw, thickness - px * 2f))
+            }
+            // Hanging moss/vines or rivets underneath bridge
+            if (idx % 3 == 0 && plat.kind == PlatformKind.RUIN_LEDGE) {
+                drawRect(accent.copy(alpha = 0.75f), Offset(bx + px, top + thickness), Size(px, px * 1.4f))
+            }
+            bx += brickW + 2f
+            idx++
+        }
+        drawRect(Color(0xFF0A080D), Offset(left, top), Size(width, thickness), style = Stroke(2f))
+    }
+}
+
+internal fun DrawScope.drawOrbs(w: Float, h: Float, orbs: List<OrbEntity>) {
+    for (orb in orbs) {
+        val ox = orb.x * w
+        val oy = orb.y * h
+        val unit = minOf(w, h) * 0.055f
+        val px = (unit / ORB_SPRITE.size).coerceAtLeast(2.2f)
+        val sw = ORB_SPRITE[0].length * px
+        val sh = ORB_SPRITE.size * px
+
+        // Soft pulsing pixel halo
+        val pulse = 0.55f + 0.35f * sin(orb.phase)
+        drawRect(
+            color = CrimsonGlow.copy(alpha = 0.28f * pulse),
+            topLeft = Offset(ox - sw * 0.7f, oy - sh * 0.7f),
+            size = Size(sw * 1.4f, sh * 1.4f),
+        )
+        drawPixelSprite(
+            rows = ORB_SPRITE,
+            palette = ORB_PALETTE,
+            originX = ox - sw * 0.5f,
+            originY = oy - sh * 0.5f,
+            pixelSize = px,
+        )
     }
 }
 
@@ -129,157 +112,121 @@ internal fun DrawScope.drawObstacles(w: Float, h: Float, obstacles: List<Obstacl
 
         when (obs.kind) {
             ObstacleKind.IRON_SPIKES -> {
-                // Dark timber/iron base block
-                drawRoundRect(
-                    color = Color(0xFF211920),
-                    topLeft = Offset(left - 3f, bottom - height * 0.22f),
-                    size = Size(width + 6f, height * 0.22f),
-                    cornerRadius = CornerRadius(3f, 3f),
-                )
-                val spikeCount = 3
-                val sw = width / spikeCount
-                for (i in 0 until spikeCount) {
-                    val sx = left + i * sw
-                    val path = Path().apply {
-                        moveTo(sx, bottom - height * 0.14f)
-                        lineTo(sx + sw * 0.5f, top)
-                        lineTo(sx + sw, bottom - height * 0.14f)
-                        close()
-                    }
-                    drawPath(
-                        path = path,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(DragonSilver, Color(0xFF473E4B), Color(0xFF201A24)),
-                            startX = sx,
-                            endX = sx + sw,
-                        ),
-                    )
-                    // Metallic edge & blood-tipped highlight
-                    drawLine(
-                        color = CrimsonGlow.copy(alpha = 0.85f),
-                        start = Offset(sx + sw * 0.5f, top),
-                        end = Offset(sx + sw * 0.38f, top + height * 0.24f),
-                        strokeWidth = 2.2f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawPath(path, CrimsonBlood.copy(alpha = 0.65f), style = Stroke(width = 1.6f))
+                // Biome-meaningful low hazard: carnivorous plants/briars, battlefield swords, magma flora, tendrils!
+                val rows = when (obs.biome) {
+                    WorldBiome.ASTRAL_MIRE -> PLANT_BRIAR_SPRITE
+                    WorldBiome.CRYSTAL_DRAGON_KEEP -> MAGMA_CRYSTAL_SPRITE
+                    WorldBiome.ECLIPSE_ABYSS -> ASTRAL_HANDS_SPRITE
+                    else -> SWORD_THORN_SPRITE
                 }
+                val palette = obstaclePalette(obs.biome)
+                val px = maxOf(width / rows[0].length, height / rows.size)
+                val sw = rows[0].length * px
+                val sh = rows.size * px
+                drawPixelSprite(
+                    rows = rows,
+                    palette = palette,
+                    originX = left + (width - sw) * 0.5f,
+                    originY = bottom - sh,
+                    pixelSize = px,
+                )
             }
 
             ObstacleKind.TOMBSTONE_PILLAR -> {
-                val stonePath = Path().apply {
-                    moveTo(left + 3f, bottom)
-                    lineTo(left, top + height * 0.18f)
-                    lineTo(left + width * 0.22f, top)
-                    lineTo(left + width * 0.84f, top + height * 0.06f)
-                    lineTo(left + width, top + height * 0.20f)
-                    lineTo(left + width - 2f, bottom)
-                    close()
+                // Biome-meaningful tall vaultable monument / gnarled tree stump / totem
+                val rows = when (obs.biome) {
+                    WorldBiome.ASTRAL_MIRE -> STUMP_PILLAR_SPRITE
+                    else -> MONUMENT_PILLAR_SPRITE
                 }
-                drawPath(
-                    stonePath,
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF3D3445), Color(0xFF221C27)),
-                        startX = left,
-                        endX = left + width,
-                    ),
+                val palette = obstaclePalette(obs.biome)
+                val px = (height / rows.size).coerceAtLeast(2.5f)
+                val sw = rows[0].length * px
+                drawPixelSprite(
+                    rows = rows,
+                    palette = palette,
+                    originX = left + (width - sw) * 0.5f,
+                    originY = top,
+                    pixelSize = px,
                 )
-                drawPath(stonePath, DragonSilver.copy(alpha = 0.5f), style = Stroke(2f))
-
-                // Vault-edge rim glow on top so players know they can vault off it!
                 if (!obs.vaulted) {
-                    drawLine(
-                        color = GoldBehelit.copy(alpha = 0.75f),
-                        start = Offset(left + width * 0.22f, top + 1.5f),
-                        end = Offset(left + width * 0.82f, top + height * 0.06f),
-                        strokeWidth = 2.6f,
-                        cap = StrokeCap.Round,
-                    )
+                    // Bright pixel vault-rim bar on top
+                    drawRect(GoldBehelit.copy(alpha = 0.85f), Offset(left + 2f, top), Size(width - 4f, px * 0.8f))
                 }
-
-                // Glowing red Brand of Sacrifice glyph carved on pillar
-                val cx = left + width * 0.48f
-                val cy = top + height * 0.52f
-                drawLine(CrimsonGlow, Offset(cx, cy - 13f), Offset(cx, cy + 13f), strokeWidth = 2.4f)
-                drawLine(CrimsonGlow, Offset(cx - 8f, cy - 5f), Offset(cx + 8f, cy + 4f), strokeWidth = 2f)
-                drawLine(CrimsonGlow, Offset(cx + 8f, cy - 5f), Offset(cx - 8f, cy + 4f), strokeWidth = 2f)
             }
 
             ObstacleKind.HANGING_CHAINS -> {
-                val c1 = left + width * 0.22f
-                val c2 = left + width * 0.78f
-                val cageTop = bottom - height * 0.34f
-                // Linked chain rings
-                val linkStep = 14f
-                var ly = 0f
-                while (ly < cageTop) {
-                    drawOval(
-                        color = Color(0xFF6B6378),
-                        topLeft = Offset(c1 - 3.5f, ly),
-                        size = Size(7f, 11f),
-                        style = Stroke(2.4f),
-                    )
-                    drawOval(
-                        color = Color(0xFF6B6378),
-                        topLeft = Offset(c2 - 3.5f, ly + 4f),
-                        size = Size(7f, 11f),
-                        style = Stroke(2.4f),
-                    )
-                    ly += linkStep
+                // Overhead hanging strangler vines / iron gibbet arch (slide under!)
+                val stemColor = when (obs.biome) {
+                    WorldBiome.ASTRAL_MIRE, WorldBiome.CURSED_MOOR -> Color(0xFF284B2E)
+                    WorldBiome.CRYSTAL_DRAGON_KEEP -> Color(0xFF4A251D)
+                    else -> Color(0xFF484254)
                 }
-
-                // Iron spiked skull cage
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF332A3A), Color(0xFF1A141F)),
-                        startY = cageTop,
-                        endY = bottom,
-                    ),
-                    topLeft = Offset(left, cageTop),
-                    size = Size(width, bottom - cageTop),
-                    cornerRadius = CornerRadius(6f, 6f),
-                )
-                drawRoundRect(
-                    color = CrimsonGlow.copy(alpha = 0.85f),
-                    topLeft = Offset(left, cageTop),
-                    size = Size(width, bottom - cageTop),
-                    cornerRadius = CornerRadius(6f, 6f),
-                    style = Stroke(width = 2.2f),
-                )
-                // Inner cage bars
-                drawLine(Color(0xFF564D61), Offset(left + width * 0.35f, cageTop + 4f), Offset(left + width * 0.35f, bottom - 4f), 2f)
-                drawLine(Color(0xFF564D61), Offset(left + width * 0.65f, cageTop + 4f), Offset(left + width * 0.65f, bottom - 4f), 2f)
-
-                // Three downward warning spikes under cage
-                for (i in 0..2) {
-                    val sx = left + width * (0.22f + i * 0.28f)
-                    val spike = Path().apply {
-                        moveTo(sx - 5f, bottom)
-                        lineTo(sx, bottom + 11f)
-                        lineTo(sx + 5f, bottom)
-                        close()
+                val leafColor = when (obs.biome) {
+                    WorldBiome.ASTRAL_MIRE -> EmeraldVenom
+                    WorldBiome.CURSED_MOOR -> Color(0xFF477844)
+                    WorldBiome.CRYSTAL_DRAGON_KEEP -> DragonFire
+                    WorldBiome.ECLIPSE_ABYSS -> FemtoGlow
+                    else -> GoldBehelit
+                }
+                val px = (width / 12f).coerceAtLeast(3f)
+                // Pixelated hanging vine/chain stalks from ceiling
+                var vy = 0f
+                val canopyTop = bottom - height * 0.36f
+                while (vy < canopyTop) {
+                    drawRect(stemColor, Offset(left + width * 0.22f, vy), Size(px, px * 1.4f))
+                    drawRect(stemColor, Offset(left + width * 0.72f, vy + px * 0.4f), Size(px, px * 1.4f))
+                    if ((vy / px).toInt() % 3 == 0) {
+                        drawRect(leafColor.copy(alpha = 0.75f), Offset(left + width * 0.22f - px * 0.6f, vy), Size(px * 0.8f, px * 0.8f))
                     }
-                    drawPath(spike, CrimsonGlow)
+                    vy += px * 2.1f
                 }
+
+                // Chunky pixel canopy cluster / iron arch block
+                val rows = VINE_CANOPY_SPRITE
+                val cpx = (width / rows[0].length).coerceAtLeast(2.5f)
+                val ch = rows.size * cpx
+                drawPixelSprite(
+                    rows = rows,
+                    palette = mapOf(
+                        'k' to Color(0xFF09070C),
+                        'v' to stemColor,
+                        'l' to leafColor,
+                        'r' to CrimsonGlow,
+                        'g' to Color(0xFF241D2A),
+                    ),
+                    originX = left,
+                    originY = bottom - ch,
+                    pixelSize = cpx,
+                )
             }
         }
     }
 }
 
-internal fun DrawScope.drawAfterimages(w: Float, h: Float, ghosts: List<AfterimageGhost>) {
+internal fun DrawScope.drawAfterimages(w: Float, h: Float, ghosts: List<AfterimageGhost>, skin: GutsSkin) {
     for (ghost in ghosts) {
-        val alpha = (ghost.life / ghost.maxLife).coerceIn(0f, 1f) * 0.38f
+        val alpha = (ghost.life / ghost.maxLife).coerceIn(0f, 1f) * 0.42f
         val gx = ghost.x * w
         val gy = ghost.y * h
-        val unit = h * 0.175f
-        val isSlide = ghost.action == GutsAction.SLIDING
-        val bodyH = h * (if (isSlide) BerserkEngine.GUTS_SLIDE_HEIGHT else BerserkEngine.GUTS_STAND_HEIGHT)
-
-        rotate(degrees = ghost.flipAngleDeg, pivot = Offset(gx, gy - bodyH * 0.5f)) {
-            drawOval(
-                color = ghost.tint.copy(alpha = alpha),
-                topLeft = Offset(gx - unit * 0.22f, gy - bodyH * 0.92f),
-                size = Size(unit * 0.44f, bodyH * 0.90f),
+        val unit = h * 0.19f
+        val rows = when (ghost.action) {
+            GutsAction.SLIDING -> GUTS_SLIDE
+            GutsAction.DASHING -> GUTS_DASH
+            else -> GUTS_JUMP
+        }
+        val px = (unit / 19f).coerceAtLeast(2.2f)
+        val sw = rows[0].length * px
+        val sh = rows.size * px
+        rotate(degrees = ghost.flipAngleDeg, pivot = Offset(gx, gy - sh * 0.5f)) {
+            drawPixelSprite(
+                rows = rows,
+                palette = gutsPalette(skin),
+                originX = gx - sw * 0.5f,
+                originY = gy - sh,
+                pixelSize = px,
+                alpha = alpha,
+                tintOverlay = ghost.tint,
+                tintStrength = 0.75f,
             )
         }
     }
@@ -292,296 +239,402 @@ internal fun DrawScope.drawGuts(w: Float, h: Float, state: GameUiState) {
 
     val gx = state.gutsX * w
     val gy = state.gutsY * h
-    val isSliding = state.gutsAction == GutsAction.SLIDING
-    val isBlocking = state.gutsAction == GutsAction.BLOCKING || state.isBlocking
-    val isDashing = state.gutsAction == GutsAction.DASHING
-    val isJumping = !state.isGrounded && state.gutsY < BerserkEngine.GROUND_Y - 0.01f
+    val unit = h * 0.195f
 
-    val bodyH = h * (if (isSliding) BerserkEngine.GUTS_SLIDE_HEIGHT else BerserkEngine.GUTS_STAND_HEIGHT)
-    val unit = h * 0.175f
-
-    // Ground shadow projected straight down to ground or platform
-    val shadowAnchorY = if (state.onPlatform) state.gutsY * h else BerserkEngine.GROUND_Y * h
+    // Pixelated shadow directly beneath Guts
+    val shadowAnchorY = if (state.onPlatform) gy else BerserkEngine.GROUND_Y * h
     val heightOff = ((BerserkEngine.GROUND_Y - state.gutsY).coerceAtLeast(0f)) * h
-    val shadowScale = if (state.onPlatform) 1f else (1f - heightOff / (h * 0.36f)).coerceIn(0.32f, 1f)
-    drawOval(
-        color = Color.Black.copy(alpha = 0.54f * shadowScale),
-        topLeft = Offset(gx - unit * 0.32f * shadowScale, shadowAnchorY - 5f),
-        size = Size(unit * 0.64f * shadowScale, 10f),
+    val shadowScale = if (state.onPlatform) 1f else (1f - heightOff / (h * 0.36f)).coerceIn(0.35f, 1f)
+    drawRect(
+        color = Color.Black.copy(alpha = 0.55f * shadowScale),
+        topLeft = Offset(gx - unit * 0.32f * shadowScale, shadowAnchorY - 3f),
+        size = Size(unit * 0.64f * shadowScale, 6f),
     )
 
-    // Dash speed streaks behind Guts
-    if (isDashing) {
+    // Auto-Blocker Behelit Aegis Barrier (orbiting pixel shield when active!)
+    if (state.autoBlockerRemainingSec > 0f) {
+        val aegisR = unit * 0.78f
+        val center = Offset(gx, gy - unit * 0.50f)
+        drawRect(
+            color = GoldBehelit.copy(alpha = 0.20f),
+            topLeft = Offset(center.x - aegisR, center.y - aegisR * 0.75f),
+            size = Size(aegisR * 2f, aegisR * 1.5f),
+            style = Stroke(width = 3f),
+        )
         for (i in 0..3) {
-            val sy = gy - bodyH * (0.25f + i * 0.2f)
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, CrimsonGlow.copy(alpha = 0.85f)),
-                    startX = gx - unit * 1.15f,
-                    endX = gx - unit * 0.15f,
-                ),
-                start = Offset(gx - unit * 1.15f, sy),
-                end = Offset(gx - unit * 0.15f, sy),
-                strokeWidth = 3.5f,
-                cap = StrokeCap.Round,
-            )
+            val angle = state.runCycle * 0.9f + i * 1.57f
+            val bx = center.x + cos(angle) * aegisR * 0.95f
+            val by = center.y + sin(angle) * aegisR * 0.68f
+            drawRect(GoldBehelit, Offset(bx - 4f, by - 4f), Size(8f, 8f))
+            drawRect(CrimsonGlow, Offset(bx - 2f, by - 2f), Size(4f, 4f))
         }
     }
 
-    val pivot = Offset(gx, gy - bodyH * 0.52f)
-    rotate(degrees = state.flipAngleDeg, pivot = pivot) {
-        // Multi-layered tattered Black Swordsman cape with crimson inner lining
-        val capeWave = sin(state.runCycle * 1.45f) * unit * 0.11f
-        val shoulderY = gy - bodyH * 0.74f
-        val capeExtend = if (isDashing) 1.02f else 0.84f
-
-        val capeInner = Path().apply {
-            moveTo(gx - unit * 0.06f, shoulderY + 3f)
-            quadraticTo(gx - unit * 0.44f, shoulderY + capeWave * 0.5f + 5f, gx - unit * capeExtend * 0.90f, gy - bodyH * 0.24f + capeWave)
-            lineTo(gx - unit * 0.12f, gy - bodyH * 0.26f)
-            close()
-        }
-        drawPath(capeInner, CrimsonBlood.copy(alpha = 0.45f))
-
-        val capeOuter = Path().apply {
-            moveTo(gx - unit * 0.04f, shoulderY)
-            quadraticTo(
-                gx - unit * 0.48f,
-                shoulderY + capeWave * 0.6f,
-                gx - unit * capeExtend,
-                gy - bodyH * 0.36f + capeWave,
-            )
-            lineTo(gx - unit * (capeExtend * 0.84f), gy - bodyH * 0.16f - capeWave * 0.4f)
-            lineTo(gx - unit * 0.46f, gy - bodyH * 0.26f + capeWave * 0.5f)
-            lineTo(gx - unit * 0.12f, gy - bodyH * 0.30f)
-            close()
-        }
-        drawPath(
-            capeOuter,
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFF17131D), Color(0xFF09070C)),
-                start = Offset(gx, shoulderY),
-                end = Offset(gx - unit * capeExtend, gy - bodyH * 0.2f),
-            ),
-        )
-        drawPath(capeOuter, color = CrimsonBlood.copy(alpha = 0.42f), style = Stroke(width = 1.5f))
-
-        if (isSliding) {
-            drawSlidingGuts(gx, gy, bodyH, unit, isBlocking)
-        } else {
-            drawStandingOrAirGuts(gx, gy, bodyH, unit, state, isJumping, isDashing, isBlocking)
-        }
-
-        // Active Rear-Guard Dragonslayer Block Stance!
-        if (isBlocking) {
-            val parryWindowActive = state.blockHeldTime <= BerserkEngine.PARRY_WINDOW_SEC
-            val hilt = Offset(gx - unit * 0.15f, gy - bodyH * 0.48f)
-            drawDragonslayer(
-                hilt = hilt,
-                angleDeg = -92f,
-                length = unit * 1.10f,
-                width = unit * 0.17f,
-                glowingGuard = true,
-                parryFlash = parryWindowActive,
-            )
-            val shieldColor = if (parryWindowActive) GoldBehelit else DragonSilver
-            drawArc(
-                color = shieldColor.copy(alpha = if (parryWindowActive) 0.92f else 0.65f),
-                startAngle = 115f,
-                sweepAngle = 130f,
-                useCenter = false,
-                topLeft = Offset(gx - unit * 0.58f, gy - bodyH * 1.06f),
-                size = Size(unit * 0.64f, bodyH * 1.04f),
-                style = Stroke(width = if (parryWindowActive) 6.5f else 4f, cap = StrokeCap.Round),
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawSlidingGuts(
-    gx: Float,
-    gy: Float,
-    bodyH: Float,
-    unit: Float,
-    isBlocking: Boolean,
-) {
-    val torsoStart = Offset(gx - unit * 0.28f, gy - bodyH * 0.55f)
-    val torsoEnd = Offset(gx + unit * 0.18f, gy - bodyH * 0.28f)
-    drawLine(Color(0xFF1F1B26), torsoStart, torsoEnd, strokeWidth = unit * 0.22f, cap = StrokeCap.Round)
-    // Metallic chest strap
-    drawLine(DragonSilver.copy(alpha = 0.7f), Offset(gx - unit * 0.18f, gy - bodyH * 0.55f), Offset(gx + unit * 0.06f, gy - bodyH * 0.34f), 2.5f)
-    // Extended lead leg + shin greave
-    drawLine(Color(0xFF2B2634), torsoEnd, Offset(gx + unit * 0.46f, gy - 4f), strokeWidth = unit * 0.11f, cap = StrokeCap.Round)
-    drawLine(DragonSilver.copy(alpha = 0.5f), Offset(gx + unit * 0.30f, gy - bodyH * 0.16f), Offset(gx + unit * 0.45f, gy - 4f), strokeWidth = 3f, cap = StrokeCap.Round)
-
-    // Head low
-    val headCenter = Offset(gx - unit * 0.22f, gy - bodyH * 0.76f)
-    drawCircle(Color(0xFFD6C8BE), radius = unit * 0.12f, center = headCenter)
-    drawSpikyGutsHair(headCenter.x, headCenter.y - unit * 0.03f, unit * 0.135f)
-    drawCircle(CrimsonGlow, radius = 2.6f, center = Offset(headCenter.x + unit * 0.06f, headCenter.y))
-
-    if (!isBlocking) {
-        drawDragonslayer(
-            hilt = Offset(gx - unit * 0.08f, gy - bodyH * 0.64f),
-            angleDeg = -168f,
-            length = unit * 0.96f,
-            width = unit * 0.14f,
-            glowingGuard = false,
-            parryFlash = false,
-        )
-    }
-}
-
-private fun DrawScope.drawStandingOrAirGuts(
-    gx: Float,
-    gy: Float,
-    bodyH: Float,
-    unit: Float,
-    state: GameUiState,
-    isJumping: Boolean,
-    isDashing: Boolean,
-    isBlocking: Boolean,
-) {
-    val lean = if (isDashing) unit * 0.12f else unit * 0.05f
-    val stride = sin(state.runCycle)
-    val oppStride = sin(state.runCycle + PI.toFloat())
-    val legSwing = if (isDashing) 0.65f else if (isJumping) 0.48f else stride
-    val oppSwing = if (isDashing) -0.55f else if (isJumping) -0.38f else oppStride
-
-    val hip = Offset(gx, gy - bodyH * 0.38f)
-
-    // Articulated legs with knee bend & armored greaves
-    fun drawLeg(swing: Float, legColor: Color) {
-        val knee = Offset(gx + swing * unit * 0.16f + unit * 0.03f, gy - bodyH * 0.19f)
-        val foot = Offset(gx + swing * unit * 0.26f, gy - if (isJumping) unit * 0.09f else 2f)
-        drawLine(legColor, hip, knee, strokeWidth = unit * 0.115f, cap = StrokeCap.Round)
-        drawLine(legColor, knee, foot, strokeWidth = unit * 0.105f, cap = StrokeCap.Round)
-        drawLine(DragonSilver.copy(alpha = 0.55f), knee, foot, strokeWidth = 2.5f, cap = StrokeCap.Round)
-    }
-
-    drawLeg(oppSwing, Color(0xFF18141E))
-    drawLeg(legSwing, Color(0xFF2C2535))
-
-    // Armored Torso (Black Swordsman / Berserker silhouette)
-    val neck = Offset(gx + lean, gy - bodyH * 0.78f)
-    drawLine(Color(0xFF1F1A26), hip, neck, strokeWidth = unit * 0.22f, cap = StrokeCap.Round)
-    // Chest plate & crimson Brand glint at neck
-    drawLine(DragonSilver.copy(alpha = 0.72f), Offset(gx - unit * 0.04f, gy - bodyH * 0.72f), Offset(gx + unit * 0.11f + lean * 0.4f, gy - bodyH * 0.47f), strokeWidth = 3.2f)
-    drawCircle(CrimsonGlow.copy(alpha = 0.75f), radius = 2.2f, center = Offset(neck.x - unit * 0.04f, neck.y + 3f))
-
-    // Prosthetic Iron Left Arm (reaching forward dynamically)
-    val shoulder = Offset(gx + lean * 0.7f, gy - bodyH * 0.72f)
-    val elbow = Offset(shoulder.x + unit * 0.12f, shoulder.y + unit * 0.12f)
-    val hand = Offset(elbow.x + unit * 0.13f, elbow.y - unit * 0.04f)
-    drawLine(Color(0xFF282230), shoulder, elbow, strokeWidth = unit * 0.085f, cap = StrokeCap.Round)
-    drawLine(DragonSilver, elbow, hand, strokeWidth = unit * 0.08f, cap = StrokeCap.Round)
-
-    // Head & spiky dark hair with white lock
-    val headCenter = Offset(gx + lean + unit * 0.04f, gy - bodyH * 0.90f)
-    drawCircle(Color(0xFFD6C8BE), radius = unit * 0.118f, center = headCenter)
-    drawSpikyGutsHair(headCenter.x, headCenter.y - unit * 0.03f, unit * 0.135f)
-    // Glowing crimson eye + Berserker rage trail
-    val eyePos = Offset(headCenter.x + unit * 0.06f, headCenter.y - 1f)
-    drawLine(CrimsonGlow.copy(alpha = 0.65f), Offset(eyePos.x - unit * 0.14f, eyePos.y - 2f), eyePos, strokeWidth = 2.4f, cap = StrokeCap.Round)
-    drawCircle(CrimsonGlow, radius = 2.8f, center = eyePos)
-
-    // Dragonslayer slung over back or drawn dynamically during dash
-    if (!isBlocking) {
-        val swordAngle = if (isDashing) -22f else -138f
-        val hilt = if (isDashing) hand else Offset(gx + lean + unit * 0.03f, gy - bodyH * 0.74f)
-        drawDragonslayer(
-            hilt = hilt,
-            angleDeg = swordAngle,
-            length = unit * 0.98f,
-            width = unit * 0.145f,
-            glowingGuard = isDashing,
-            parryFlash = false,
-        )
-    }
-}
-
-private fun DrawScope.drawSpikyGutsHair(cx: Float, cy: Float, r: Float) {
-    val hairPath = Path().apply {
-        moveTo(cx - r * 0.98f, cy + r * 0.25f)
-        lineTo(cx - r * 1.18f, cy - r * 0.58f)
-        lineTo(cx - r * 0.45f, cy - r * 0.46f)
-        lineTo(cx - r * 0.34f, cy - r * 1.08f)
-        lineTo(cx + r * 0.16f, cy - r * 0.54f)
-        lineTo(cx + r * 0.78f, cy - r * 0.98f)
-        lineTo(cx + r * 0.66f, cy - r * 0.25f)
-        lineTo(cx + r * 0.96f, cy + r * 0.12f)
-        close()
-    }
-    drawPath(hairPath, color = Color(0xFF110F15))
-    // Iconic white lock of hair
-    drawLine(
-        color = BoneParchment,
-        start = Offset(cx + r * 0.06f, cy - r * 0.55f),
-        end = Offset(cx + r * 0.58f, cy - r * 0.88f),
-        strokeWidth = 3f,
-        cap = StrokeCap.Round,
+    drawGutsSprite(
+        skin = state.selectedGutsSkin,
+        action = state.gutsAction,
+        isBlocking = state.isBlocking,
+        parryWindowActive = state.isBlocking && state.blockHeldTime <= BerserkEngine.PARRY_WINDOW_SEC,
+        cx = gx,
+        groundY = gy,
+        unit = unit,
+        animPhase = state.runCycle,
+        flipAngleDeg = state.flipAngleDeg,
     )
 }
 
-private fun DrawScope.drawDragonslayer(
-    hilt: Offset,
-    angleDeg: Float,
-    length: Float,
-    width: Float,
-    glowingGuard: Boolean,
-    parryFlash: Boolean,
+fun DrawScope.drawGutsPreview(
+    skin: GutsSkin,
+    cx: Float,
+    groundY: Float,
+    unit: Float,
+    animPhase: Float,
 ) {
-    rotate(degrees = angleDeg, pivot = hilt) {
-        // Pommel chain link + wrapped grip
-        drawCircle(DragonSilver, radius = width * 0.16f, center = Offset(hilt.x - length * 0.18f, hilt.y), style = Stroke(2f))
-        drawLine(
-            color = Color(0xFF4E3B30),
-            start = Offset(hilt.x - length * 0.16f, hilt.y),
-            end = hilt,
-            strokeWidth = width * 0.36f,
-            cap = StrokeCap.Round,
-        )
-        // Heavy iron crossguard
-        drawLine(
-            color = DragonSilver,
-            start = Offset(hilt.x, hilt.y - width * 0.72f),
-            end = Offset(hilt.x, hilt.y + width * 0.72f),
-            strokeWidth = 5.5f,
-            cap = StrokeCap.Round,
-        )
-        // Colossal slab blade with fuller groove & bevels
-        val bladePath = Path().apply {
-            moveTo(hilt.x, hilt.y - width * 0.50f)
-            lineTo(hilt.x + length * 0.82f, hilt.y - width * 0.45f)
-            lineTo(hilt.x + length, hilt.y)
-            lineTo(hilt.x + length * 0.82f, hilt.y + width * 0.45f)
-            lineTo(hilt.x, hilt.y + width * 0.50f)
-            close()
+    drawGutsSprite(
+        skin = skin,
+        action = GutsAction.RUNNING,
+        isBlocking = false,
+        parryWindowActive = false,
+        cx = cx,
+        groundY = groundY,
+        unit = unit,
+        animPhase = animPhase,
+        flipAngleDeg = 0f,
+    )
+}
+
+private fun DrawScope.drawGutsSprite(
+    skin: GutsSkin,
+    action: GutsAction,
+    isBlocking: Boolean,
+    parryWindowActive: Boolean,
+    cx: Float,
+    groundY: Float,
+    unit: Float,
+    animPhase: Float,
+    flipAngleDeg: Float,
+) {
+    val frameB = sin(animPhase) > 0f
+    val rows = when {
+        isBlocking -> GUTS_BLOCK
+        action == GutsAction.DASHING -> GUTS_DASH
+        action == GutsAction.SLIDING -> GUTS_SLIDE
+        action == GutsAction.JUMPING || action == GutsAction.VAULTING -> GUTS_JUMP
+        frameB -> GUTS_RUN_2
+        else -> GUTS_RUN_1
+    }
+
+    val px = (unit / 19f).coerceAtLeast(2.2f)
+    val sw = rows[0].length * px
+    val sh = rows.size * px
+    val pivot = Offset(cx, groundY - sh * 0.5f)
+
+    rotate(degrees = flipAngleDeg, pivot = pivot) {
+        if (action == GutsAction.DASHING) {
+            for (i in 0..2) {
+                drawRect(
+                    color = skin.cloakAccent.copy(alpha = 0.55f),
+                    topLeft = Offset(cx - sw * (0.9f + i * 0.25f), groundY - sh * (0.25f + i * 0.22f)),
+                    size = Size(sw * 0.55f, px),
+                )
+            }
         }
-        drawPath(
-            bladePath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    if (parryFlash) GoldBehelit else DragonSilver,
-                    Color(0xFF333944),
-                    Color(0xFF15171D),
-                ),
-                startY = hilt.y - width * 0.52f,
-                endY = hilt.y + width * 0.52f,
-            ),
+
+        drawPixelSprite(
+            rows = rows,
+            palette = gutsPalette(skin),
+            originX = cx - sw * 0.5f,
+            originY = groundY - sh,
+            pixelSize = px,
         )
-        // Center fuller ridge
-        drawLine(
-            color = if (parryFlash) Color.White else Color(0xFF7B8596),
-            start = Offset(hilt.x + length * 0.06f, hilt.y),
-            end = Offset(hilt.x + length * 0.86f, hilt.y),
-            strokeWidth = 2.4f,
-            cap = StrokeCap.Round,
-        )
-        drawPath(
-            bladePath,
-            color = if (parryFlash) GoldBehelit else if (glowingGuard) DragonSilver else Color(0xFF788292),
-            style = Stroke(width = if (glowingGuard) 3f else 1.8f, join = StrokeJoin.Miter),
-        )
+
+        // Active Rear-Guard Dragonslayer Shield Flash behind Guts
+        if (isBlocking) {
+            val shieldColor = if (parryWindowActive) GoldBehelit else DragonSilver
+            drawRect(
+                color = shieldColor.copy(alpha = if (parryWindowActive) 0.90f else 0.55f),
+                topLeft = Offset(cx - sw * 0.62f, groundY - sh * 1.04f),
+                size = Size(px * 2.2f, sh * 1.02f),
+            )
+        }
     }
 }
+
+private fun gutsPalette(skin: GutsSkin): Map<Char, Color> = mapOf(
+    'k' to Color(0xFF07060A),
+    'h' to if (skin.visorHelm) skin.armorDark else Color(0xFF15121B),
+    'w' to if (skin.visorHelm) skin.armorLight else Color(0xFFF0E8DA),
+    's' to if (skin.visorHelm) skin.armorDark else Color(0xFFDABEA8),
+    'e' to skin.eyeColor,
+    'c' to skin.cloakDark,
+    'r' to skin.cloakAccent,
+    'a' to skin.armorDark,
+    'm' to skin.armorLight,
+    'b' to skin.swordBlade,
+    'd' to Color(0xFF393F4D),
+    'g' to GoldBehelit,
+)
+
+private fun obstaclePalette(biome: WorldBiome): Map<Char, Color> = when (biome) {
+    WorldBiome.ASTRAL_MIRE -> mapOf(
+        'k' to Color(0xFF070908),
+        'g' to Color(0xFF285934),
+        'l' to EmeraldVenom,
+        's' to Color(0xFF4D3826),
+        'r' to CrimsonGlow,
+        'w' to BoneParchment,
+    )
+    WorldBiome.CRYSTAL_DRAGON_KEEP -> mapOf(
+        'k' to Color(0xFF0A0505),
+        'g' to Color(0xFF702116),
+        'l' to DragonFire,
+        's' to Color(0xFF381E1A),
+        'r' to GoldBehelit,
+        'w' to BoneParchment,
+    )
+    WorldBiome.ECLIPSE_ABYSS -> mapOf(
+        'k' to Color(0xFF06040D),
+        'g' to Color(0xFF3B1E5C),
+        'l' to FemtoGlow,
+        's' to Color(0xFF211433),
+        'r' to CrimsonGlow,
+        'w' to BoneParchment,
+    )
+    WorldBiome.TOWER_OF_CONVICTION -> mapOf(
+        'k' to Color(0xFF090708),
+        'g' to Color(0xFF4F3E34),
+        'l' to GoldBehelit,
+        's' to Color(0xFF2E2628),
+        'r' to DragonFire,
+        'w' to DragonSilver,
+    )
+    WorldBiome.CURSED_MOOR -> mapOf(
+        'k' to Color(0xFF08060A),
+        'g' to Color(0xFF2F5234),
+        'l' to DragonSilver,
+        's' to Color(0xFF342A38),
+        'r' to CrimsonGlow,
+        'w' to BoneParchment,
+    )
+}
+
+// --- 16-BIT GUTS PIXEL SPRITES (Chunky Armored Black Swordsman) ---
+
+private val GUTS_RUN_1 = arrayOf(
+    "..kk......kkwhkk..",
+    ".kbbk....khhhhhkk.",
+    ".kbbdk...khhshhsk.",
+    "..kbbdk..khsssehk.",
+    "..kkbbdk.kksssskk.",
+    "...kbbdkkkmmmmmmk.",
+    "..kkccbbkmaaaammmk",
+    ".kccccrbbkmaaaamk.",
+    "kccccccrbbkmmammk.",
+    "kcccccccrkmaaaaamk",
+    "kccccrrcckmaaaamk.",
+    ".kccckkcckmaaaak..",
+    "..kkk..kkmaaaamk..",
+    ".......kmmakkmamk.",
+    "......kmmk..kmmmk.",
+    ".....kmmk....kmmk.",
+    "....kddk......kddk",
+    "....kkkk......kkkk",
+)
+
+private val GUTS_RUN_2 = arrayOf(
+    ".................. ",
+    "..kk......kkwhkk..",
+    ".kbbk....khhhhhkk.",
+    ".kbbdk...khhshhsk.",
+    "..kbbdk..khsssehk.",
+    "..kkbbdk.kksssskk.",
+    "...kbbdkkkmmmmmmk.",
+    "..kkccbbkmaaaammmk",
+    ".kccccrbbkmaaaamk.",
+    "kccccccrbbkmmammk.",
+    "kcccccccrkmaaaaamk",
+    "kccccrrcckmaaaamk.",
+    ".kccckkcckmaaaak..",
+    "..kkk..kkmaaaamk..",
+    "........kmmakmmk..",
+    "........kmmkkmmk..",
+    "........kddkkddk..",
+    "........kkkkkkkk..",
+)
+
+private val GUTS_JUMP = arrayOf(
+    "..kk......kkwhkk..",
+    ".kbbk....khhhhhkk.",
+    ".kbbdk...khhshhsk.",
+    "..kbbdk..khsssehk.",
+    "..kkbbdk.kksssskk.",
+    "...kbbdkkkmmmmmmk.",
+    ".kkcccbbkmaaaammmk",
+    "kcccccrbbkmaaaamk.",
+    "kccccccrbbkmmammk.",
+    ".kccccccrkmaaaaamk",
+    "..kccrrcckmaaaamk.",
+    "...kkkcckkmaaaak..",
+    "......kmmkmaamk...",
+    ".....kmmk..kmmmk..",
+    "....kddk....kddk..",
+    "....kkkk....kkkk..",
+    "..................",
+    "..................",
+)
+
+private val GUTS_SLIDE = arrayOf(
+    "......kkwhkk............",
+    ".....khhhhhkk...........",
+    "....khhshhsek...........",
+    ".kkkkkksssskk...........",
+    "kbbbbbbmmmmmmkkkk.......",
+    "kddbbbbmaaaaaammmkk.....",
+    ".kkccccmaaaaaaammmmk....",
+    "..kccrrmaaaaaaaaammddk..",
+    "...kkkkmaaaaaaaaaamddk..",
+    "......kkkkkkkkkkkkkkkk..",
+)
+
+private val GUTS_BLOCK = arrayOf(
+    "..kk......kkwhkk....",
+    ".kbbk....khhhhhkk...",
+    ".kbbk....khhshhsk...",
+    ".kbbk....khsssehk...",
+    ".kbbk....kksssskk...",
+    ".kbbk...kkmmmmmmk...",
+    ".kbbk..kccmaaaammmk.",
+    "kgbbgk.kccmaaaamk...",
+    ".kbbk..kccrmmammk...",
+    ".kbbk..kccmaaaaamk..",
+    ".kbbk..kccmaaaamk...",
+    ".kddk...kccaaaak....",
+    ".kddk....kmaaamk....",
+    ".kkkk....kmmkmmk....",
+    "........kmmk.kmmk...",
+    "........kmmk.kmmk...",
+    "........kddk.kddk...",
+    "........kkkk.kkkk...",
+)
+
+private val GUTS_DASH = arrayOf(
+    "........kkwhkk..........",
+    ".......khhhhhkk.........",
+    "......khhshhsek.........",
+    ".kkkk.kksssskk..........",
+    "kcccckkmmmmmmkkkkbbbbbbk",
+    "kcccrccmaaaaaammmgbbbbdk",
+    ".kccrccmaaaaaammmkddddkk",
+    "..kkkccmaaaaaamk........",
+    "....kmmmaaaaamk.........",
+    "...kmmk...kmmmk.........",
+    "..kddk.....kddk.........",
+    "..kkkk.....kkkk.........",
+)
+
+// --- CRYING ORB (BEHELIT TEAR ORB) ---
+
+private val ORB_SPRITE = arrayOf(
+    "...kkkk...",
+    "..kggggk..",
+    ".kgrrrrgk.",
+    "kgrrwwrrgk",
+    "kgrkrrkrgk",
+    "kgrrrrrrgk",
+    "kgbbggbbgk",
+    ".kgrrrrgk.",
+    "..kggggk..",
+    "...kbbk...",
+    "...kbbk...",
+)
+
+private val ORB_PALETTE = mapOf(
+    'k' to Color(0xFF09060C),
+    'g' to GoldBehelit,
+    'r' to CrimsonGlow,
+    'w' to BoneParchment,
+    'b' to Color(0xFF70D6FF), // Crying tear droplets!
+)
+
+// --- BIOME-COHESIVE OBSTACLE PIXEL SPRITES (PLANTS, BRIARS, SWORDS, MONUMENTS, CANOPIES) ---
+
+private val PLANT_BRIAR_SPRITE = arrayOf(
+    "....kk......kk....",
+    "...kllk....kllk...",
+    "..klrrk....krrlk..",
+    ".kllggk.kk.kggllk.",
+    ".kggglkklrkklgggk.",
+    "kgggggllggllgggggk",
+    "kssggssggggssggssk",
+    "kssssssssssssssssk",
+    ".kkkkkkkkkkkkkkkk.",
+)
+
+private val SWORD_THORN_SPRITE = arrayOf(
+    ".....kk....kk.....",
+    "....kllk..kllk....",
+    "..kkklwk..kwlkkk..",
+    ".krrklwk..kwlkrrk.",
+    ".kllksskkkksskllk.",
+    "kgggkllkssklgkgggk",
+    "kgggssggssggssgggk",
+    "kssssssssssssssssk",
+    ".kkkkkkkkkkkkkkkk.",
+)
+
+private val MAGMA_CRYSTAL_SPRITE = arrayOf(
+    "......kk..kk......",
+    ".....kllkkrrk.....",
+    "..kk.kllkkrrk.kk..",
+    ".kllkklrkkrlkkllk.",
+    ".klrkklrkkrlkklrk.",
+    "kssggggggggggggssk",
+    "kssssssssssssssssk",
+    ".kkkkkkkkkkkkkkkk.",
+)
+
+private val ASTRAL_HANDS_SPRITE = arrayOf(
+    "..kk...kk...kk....",
+    ".kllk.kwwk.kllk...",
+    ".klgk.klgk.klgk...",
+    "kgggk.kggk.kgggk..",
+    "kssgkkssgkkssggk..",
+    "ksssssssssssssssk.",
+    ".kkkkkkkkkkkkkkkk.",
+)
+
+private val MONUMENT_PILLAR_SPRITE = arrayOf(
+    "..kkkkkkkkkk..",
+    ".kggggggggggk.",
+    ".kggwwggwwggk.",
+    ".kggggrrggggk.",
+    ".kgggrrrrgggk.",
+    ".kggggrrggggk.",
+    ".kssggssggssk.",
+    "kssssssssssssk",
+    "kssggssssggssk",
+    "kssssssssssssk",
+    ".kkkkkkkkkkkk.",
+)
+
+private val STUMP_PILLAR_SPRITE = arrayOf(
+    "..kkkkkkkkkk..",
+    ".kllggggggllk.",
+    ".kggggggggggk.",
+    ".kssggllggssk.",
+    ".kssgllllgssk.",
+    ".kssggssggssk.",
+    "kssssssssssssk",
+    "kssllssssllssk",
+    "kssssssssssssk",
+    ".kkkkkkkkkkkk.",
+)
+
+private val VINE_CANOPY_SPRITE = arrayOf(
+    "kkkkkkkkkkkkkkkk",
+    "kvvvllllvvvvllvk",
+    "kggvvvvvvvvvvggk",
+    "kllggvvrrvvggllk",
+    ".kkllkkrkkkllkk.",
+    "...kk..kk..kk...",
+)

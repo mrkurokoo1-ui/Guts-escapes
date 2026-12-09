@@ -2,7 +2,15 @@ package com.example
 
 import com.example.game.BerserkEngine
 import com.example.game.EngineSoundEvent
+import com.example.game.GameUiState
 import com.example.game.GutsAction
+import com.example.game.GutsSkin
+import com.example.game.MonsterSkin
+import com.example.game.ObstacleEntity
+import com.example.game.ObstacleKind
+import com.example.game.OrbEntity
+import com.example.game.PlatformEntity
+import com.example.game.PlatformKind
 import com.example.game.ProjectileEntity
 import com.example.game.ProjectileKind
 import com.example.game.PursuerType
@@ -14,17 +22,30 @@ import kotlin.random.Random
 
 class BerserkEngineTest {
 
+    private fun newTestRun(
+        engine: BerserkEngine,
+        pursuer: PursuerType = PursuerType.APOSTLE_HOUND,
+        cryingOrbs: Int = 12,
+        autoBlockerRemainingSec: Float = 0f,
+    ): GameUiState = engine.createNewRun(
+        startingPursuer = pursuer,
+        isWideScreen = true,
+        recordsHighScore = 0,
+        recordsBestDist = 0,
+        recordsTotalParries = 0,
+        cryingOrbs = cryingOrbs,
+        autoBlockerRemainingSec = autoBlockerRemainingSec,
+        selectedGutsSkin = GutsSkin.BLACK_SWORDSMAN,
+        unlockedGutsSkins = setOf(GutsSkin.BLACK_SWORDSMAN),
+        selectedMonsterSkin = MonsterSkin.ECLIPSE_CLASSIC,
+        unlockedMonsterSkins = setOf(MonsterSkin.ECLIPSE_CLASSIC),
+        soundEnabled = false,
+    )
+
     @Test
     fun `jump and double jump move Guts upward and land cleanly`() {
         val engine = BerserkEngine(Random(42))
-        var state = engine.createNewRun(
-            startingPursuer = PursuerType.APOSTLE_HOUND,
-            isWideScreen = true,
-            recordsHighScore = 0,
-            recordsBestDist = 0,
-            recordsTotalParries = 0,
-            soundEnabled = false,
-        )
+        var state = newTestRun(engine)
 
         val (afterJump1, evt1) = engine.onJumpPressed(state)
         assertEquals(EngineSoundEvent.JUMP, evt1)
@@ -41,14 +62,7 @@ class BerserkEngineTest {
     @Test
     fun `block reflects projectile during parry window and staggers pursuer`() {
         val engine = BerserkEngine(Random(7))
-        var state = engine.createNewRun(
-            startingPursuer = PursuerType.APOSTLE_HOUND,
-            isWideScreen = true,
-            recordsHighScore = 0,
-            recordsBestDist = 0,
-            recordsTotalParries = 0,
-            soundEnabled = false,
-        )
+        var state = newTestRun(engine)
 
         val incoming = ProjectileEntity(
             id = 99L,
@@ -84,18 +98,11 @@ class BerserkEngineTest {
     @Test
     fun `dash activates dashing state, spawns afterimages, and grants obstacle vault`() {
         val engine = BerserkEngine(Random(11))
-        var state = engine.createNewRun(
-            startingPursuer = PursuerType.APOSTLE_HOUND,
-            isWideScreen = true,
-            recordsHighScore = 0,
-            recordsBestDist = 0,
-            recordsTotalParries = 0,
-            soundEnabled = false,
-        )
+        var state = newTestRun(engine)
 
-        val obs = com.example.game.ObstacleEntity(
+        val obs = ObstacleEntity(
             id = 55L,
-            kind = com.example.game.ObstacleKind.IRON_SPIKES,
+            kind = ObstacleKind.IRON_SPIKES,
             x = state.gutsX + 0.015f,
             width = 0.048f,
             bottomY = BerserkEngine.GROUND_Y,
@@ -116,19 +123,12 @@ class BerserkEngineTest {
     @Test
     fun `guts lands on elevated parkour platform and drops through on slide`() {
         val engine = BerserkEngine(Random(19))
-        var state = engine.createNewRun(
-            startingPursuer = PursuerType.QLIPHOTH_TROLL,
-            isWideScreen = true,
-            recordsHighScore = 0,
-            recordsBestDist = 0,
-            recordsTotalParries = 0,
-            soundEnabled = false,
-        )
+        var state = newTestRun(engine, PursuerType.QLIPHOTH_TROLL)
 
         val platY = BerserkEngine.GROUND_Y - 0.145f
-        val plat = com.example.game.PlatformEntity(
+        val plat = PlatformEntity(
             id = 88L,
-            kind = com.example.game.PlatformKind.RUIN_LEDGE,
+            kind = PlatformKind.RUIN_LEDGE,
             x = state.gutsX - 0.05f,
             y = platY,
             width = 0.25f,
@@ -155,19 +155,88 @@ class BerserkEngineTest {
     @Test
     fun `surroundings evolve to next biome after traveling past biome distance threshold`() {
         val engine = BerserkEngine(Random(23))
-        var state = engine.createNewRun(
-            startingPursuer = PursuerType.APOSTLE_HOUND,
-            isWideScreen = true,
-            recordsHighScore = 0,
-            recordsBestDist = 0,
-            recordsTotalParries = 0,
-            soundEnabled = false,
-        )
+        var state = newTestRun(engine)
         val initialBiome = state.currentBiome
 
         state = state.copy(distanceMeters = BerserkEngine.BIOME_DISTANCE_STEP + 5)
         val stepped = engine.step(state, 0.03f).state
         assertEquals(initialBiome.nextBiome(), stepped.currentBiome)
         assertEquals(initialBiome, stepped.previousBiome)
+    }
+
+    @Test
+    fun `collecting crying orb increments orb wallet and run count`() {
+        val engine = BerserkEngine(Random(31))
+        var state = newTestRun(engine, cryingOrbs = 10)
+
+        val orb = OrbEntity(
+            id = 101L,
+            x = state.gutsX + 0.01f,
+            y = BerserkEngine.GROUND_Y - 0.08f,
+            baseY = BerserkEngine.GROUND_Y - 0.08f,
+            value = 1,
+        )
+        state = state.copy(orbs = listOf(orb))
+
+        val res = engine.step(state, 0.02f)
+        assertEquals(11, res.state.cryingOrbs)
+        assertEquals(1, res.state.runOrbsCollected)
+        assertTrue(res.events.contains(EngineSoundEvent.ORB_PICKUP))
+        assertTrue(res.state.orbs.isEmpty())
+    }
+
+    @Test
+    fun `timed auto blocker parries incoming projectiles without manual block input`() {
+        val engine = BerserkEngine(Random(37))
+        var state = newTestRun(engine, autoBlockerRemainingSec = 120f)
+
+        val incoming = ProjectileEntity(
+            id = 102L,
+            kind = ProjectileKind.SHADOW_FANG,
+            lane = ShotLane.MID,
+            x = state.gutsX - 0.02f,
+            y = BerserkEngine.GROUND_Y - 0.11f,
+            baseY = BerserkEngine.GROUND_Y - 0.11f,
+            vx = 0.25f,
+            radius = 0.022f,
+        )
+        state = state.copy(projectiles = listOf(incoming), isBlocking = false)
+
+        val res = engine.step(state, 0.02f)
+        assertEquals(1, res.state.parriesCount)
+        assertTrue(res.state.autoBlockerRemainingSec < 120f)
+        assertTrue(res.state.projectiles.first().reflected)
+        assertEquals(3, res.state.health)
+    }
+
+    @Test
+    fun `new run preserves volume, haptics, screen shake, wallpaper, and custom ui button color`() {
+        val engine = BerserkEngine(Random(41))
+        val customBlueArgb = 0xFF1E6BFFL
+        val runState = engine.createNewRun(
+            startingPursuer = PursuerType.APOSTLE_HOUND,
+            isWideScreen = true,
+            recordsHighScore = 500,
+            recordsBestDist = 200,
+            recordsTotalParries = 10,
+            cryingOrbs = 15,
+            autoBlockerRemainingSec = 0f,
+            selectedGutsSkin = GutsSkin.BLACK_SWORDSMAN,
+            unlockedGutsSkins = setOf(GutsSkin.BLACK_SWORDSMAN),
+            selectedMonsterSkin = MonsterSkin.ECLIPSE_CLASSIC,
+            unlockedMonsterSkins = setOf(MonsterSkin.ECLIPSE_CLASSIC),
+            soundEnabled = true,
+            sfxVolume = 0.45f,
+            hapticsEnabled = false,
+            screenShakeEnabled = false,
+            selectedWallpaper = com.example.game.AppWallpaper.ASTRAL_CITADEL,
+            uiButtonColorArgb = customBlueArgb,
+        )
+
+        assertEquals(0.45f, runState.sfxVolume, 0.001f)
+        assertEquals(false, runState.hapticsEnabled)
+        assertEquals(false, runState.screenShakeEnabled)
+        assertEquals(com.example.game.AppWallpaper.ASTRAL_CITADEL, runState.selectedWallpaper)
+        assertEquals(customBlueArgb, runState.uiButtonColorArgb)
     }
 }

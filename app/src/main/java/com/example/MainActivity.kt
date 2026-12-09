@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.graphics.Color
 import com.example.game.BerserkAppRoot
 import com.example.game.BerserkViewModel
 import com.example.game.GameScreen
@@ -25,16 +26,27 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            GutsEclipseTheme {
+            GutsEclipseTheme(accentColor = Color(uiState.uiButtonColorArgb)) {
                 BerserkAppRoot(
                     state = uiState,
                     onUpdateScreenSize = viewModel::updateScreenSize,
                     onSelectStartingPursuer = viewModel::selectStartingPursuer,
                     onStartGame = viewModel::startGame,
                     onOpenBestiary = viewModel::openBestiary,
+                    onOpenArmory = viewModel::openArmory,
+                    onOpenSettings = viewModel::openSettings,
+                    onCloseSettings = viewModel::closeSettings,
                     onBackToTitle = viewModel::backToTitle,
                     onTogglePause = viewModel::togglePause,
                     onToggleSound = viewModel::toggleSound,
+                    onSetSfxVolume = viewModel::setSfxVolume,
+                    onSetHapticsEnabled = viewModel::setHapticsEnabled,
+                    onSetScreenShakeEnabled = viewModel::setScreenShakeEnabled,
+                    onSelectWallpaper = viewModel::selectWallpaper,
+                    onSetUiButtonColor = viewModel::setUiButtonColor,
+                    onBuyAutoBlocker = viewModel::buyAutoBlocker,
+                    onSelectOrBuyGutsSkin = viewModel::selectOrBuyGutsSkin,
+                    onSelectOrBuyMonsterSkin = viewModel::selectOrBuyMonsterSkin,
                     onJump = viewModel::jump,
                     onSlideChanged = viewModel::setSlideHeld,
                     onDash = viewModel::dash,
