@@ -9,6 +9,9 @@ import com.example.game.AmbientMote
 import com.example.game.BerserkEngine
 import com.example.game.GameUiState
 import com.example.game.WorldBiome
+import com.example.game.shared.GameColor
+import com.example.game.shared.PixelSpriteBank
+import com.example.game.toCompose
 import kotlin.math.sin
 
 internal fun DrawScope.drawEvolvingWorld(w: Float, h: Float, state: GameUiState) {
@@ -16,22 +19,23 @@ internal fun DrawScope.drawEvolvingWorld(w: Float, h: Float, state: GameUiState)
     val prev = state.previousBiome
     val curr = state.currentBiome
 
-    val skyTop = lerp(prev.skyTop, curr.skyTop, t)
-    val skyMid = lerp(prev.skyMid, curr.skyMid, t)
-    val skyHorizon = lerp(prev.skyHorizon, curr.skyHorizon, t)
-    val coronaColor = lerp(prev.coronaColor, curr.coronaColor, t)
-    val farColor = lerp(prev.farSilhouetteColor, curr.farSilhouetteColor, t)
-    val midColor = lerp(prev.midSilhouetteColor, curr.midSilhouetteColor, t)
-    val groundTop = lerp(prev.groundTop, curr.groundTop, t)
-    val groundBottom = lerp(prev.groundBottom, curr.groundBottom, t)
-    val rimColor = lerp(prev.rimColor, curr.rimColor, t)
-    val mistColor = lerp(prev.mistColor, curr.mistColor, t)
-    val moteColor = lerp(prev.moteColor, curr.moteColor, t)
+    val skyTop = GameColor.lerp(prev.skyTop, curr.skyTop, t).toCompose()
+    val skyMid = GameColor.lerp(prev.skyMid, curr.skyMid, t).toCompose()
+    val skyHorizon = GameColor.lerp(prev.skyHorizon, curr.skyHorizon, t).toCompose()
+    val coronaGameColor = GameColor.lerp(prev.coronaColor, curr.coronaColor, t)
+    val coronaColor = coronaGameColor.toCompose()
+    val farColor = GameColor.lerp(prev.farSilhouetteColor, curr.farSilhouetteColor, t).toCompose()
+    val midColor = GameColor.lerp(prev.midSilhouetteColor, curr.midSilhouetteColor, t).toCompose()
+    val groundTop = GameColor.lerp(prev.groundTop, curr.groundTop, t).toCompose()
+    val groundBottom = GameColor.lerp(prev.groundBottom, curr.groundBottom, t).toCompose()
+    val rimColor = GameColor.lerp(prev.rimColor, curr.rimColor, t).toCompose()
+    val mistColor = GameColor.lerp(prev.mistColor, curr.mistColor, t).toCompose()
+    val moteColor = GameColor.lerp(prev.moteColor, curr.moteColor, t).toCompose()
 
     val groundY = h * BerserkEngine.GROUND_Y
     val pxUnit = (minOf(w, h) / 140f).coerceAtLeast(3f)
 
-    // 1. Stepped 16-bit Sky Bands (pixelated retro gradient bands!)
+    // 1. Stepped 16-bit Sky Bands
     val bandCount = 10
     val bandH = groundY / bandCount
     for (b in 0 until bandCount) {
@@ -62,25 +66,24 @@ internal fun DrawScope.drawEvolvingWorld(w: Float, h: Float, state: GameUiState)
         )
     }
 
-    // 3. Stepped Pixel Eclipse Sun!
+    // 3. Stepped Pixel Eclipse Sun
     val sunCenter = Offset(w * 0.68f, h * 0.24f)
     val sunRadius = minOf(w, h) * 0.105f
     val sunGridPx = (sunRadius * 2f / 14f).coerceAtLeast(4f)
     val sunOriginX = sunCenter.x - 7f * sunGridPx
     val sunOriginY = sunCenter.y - 7f * sunGridPx
 
-    // Pixelated corona square halo
     drawRect(
         color = coronaColor.copy(alpha = 0.22f),
         topLeft = Offset(sunOriginX - sunGridPx * 2f, sunOriginY - sunGridPx * 2f),
         size = Size(18f * sunGridPx, 18f * sunGridPx),
     )
     drawPixelSprite(
-        rows = ECLIPSE_SUN_SPRITE,
+        rows = PixelSpriteBank.ECLIPSE_SUN_SPRITE,
         palette = mapOf(
-            'c' to coronaColor,
-            'd' to Color(0xFF040307),
-            'g' to coronaColor.copy(alpha = 0.5f),
+            'c' to coronaGameColor,
+            'd' to GameColor(0xFF040307L),
+            'g' to coronaGameColor.copy(alpha = 0.5f),
         ),
         originX = sunOriginX,
         originY = sunOriginY,
@@ -143,7 +146,6 @@ private fun DrawScope.drawPixelFarLayer(
             }
 
             else -> {
-                // Stepped 3-tier pixel mountains / canopy ridges
                 drawRect(farColor, Offset(rx, groundY - peakH * 0.45f), Size(blockW, peakH * 0.45f))
                 drawRect(farColor, Offset(rx + blockW * 0.18f, groundY - peakH * 0.75f), Size(blockW * 0.64f, peakH * 0.30f))
                 drawRect(farColor, Offset(rx + blockW * 0.36f, groundY - peakH), Size(blockW * 0.28f, peakH * 0.25f))
@@ -175,14 +177,12 @@ private fun DrawScope.drawPixelMidLayer(
 
         when (biome) {
             WorldBiome.ASTRAL_MIRE -> {
-                // Pixel gnarled swamp trees & spore bushes
                 drawRect(midColor, Offset(xPos, groundY - propH), Size(px * 2.2f, propH))
                 drawRect(midColor, Offset(xPos - px * 3f, groundY - propH * 0.78f), Size(px * 8f, px * 2.4f))
                 drawRect(accentColor.copy(alpha = 0.6f), Offset(xPos + px * 3.5f, groundY - propH * 0.86f), Size(px * 1.6f, px * 1.6f))
             }
 
             WorldBiome.CURSED_MOOR -> {
-                // Pixel battlefield swords & wild dark shrubs
                 drawRect(midColor, Offset(xPos, groundY - propH), Size(px * 1.5f, propH))
                 drawRect(midColor, Offset(xPos - px * 2f, groundY - propH * 0.72f), Size(px * 5.5f, px * 1.4f))
                 if (idx % 2 == 0) {
@@ -191,21 +191,18 @@ private fun DrawScope.drawPixelMidLayer(
             }
 
             WorldBiome.TOWER_OF_CONVICTION -> {
-                // Pixel iron gibbet posts
                 drawRect(midColor, Offset(xPos, groundY - propH * 1.1f), Size(px * 1.8f, propH * 1.1f))
                 drawRect(midColor, Offset(xPos, groundY - propH * 1.1f), Size(px * 6f, px * 1.6f))
                 drawRect(accentColor.copy(alpha = 0.45f), Offset(xPos + px * 4.5f, groundY - propH * 0.82f), Size(px * 2f, px * 2.5f))
             }
 
             WorldBiome.CRYSTAL_DRAGON_KEEP -> {
-                // Stepped pixel crystal spires
                 drawRect(midColor, Offset(xPos - px * 2f, groundY - propH * 0.55f), Size(px * 5f, propH * 0.55f))
                 drawRect(midColor, Offset(xPos - px, groundY - propH), Size(px * 3f, propH * 0.45f))
                 drawRect(accentColor.copy(alpha = 0.5f), Offset(xPos, groundY - propH), Size(px, propH * 0.85f))
             }
 
             WorldBiome.ECLIPSE_ABYSS -> {
-                // Floating pixel astral monoliths
                 val floatY = groundY - propH * 0.65f + sin(worldScroll * 4f + idx) * px * 1.5f
                 drawRect(midColor, Offset(xPos - px * 1.5f, floatY - propH * 0.4f), Size(px * 3.5f, propH * 0.75f))
                 drawRect(accentColor.copy(alpha = 0.55f), Offset(xPos - px * 1.5f, floatY - propH * 0.4f), Size(px, propH * 0.75f))
@@ -244,26 +241,20 @@ private fun DrawScope.drawPixelGround(
     rimColor: Color,
     px: Float,
 ) {
-    // Ground base layers (stepped pixel strata)
     val groundH = h - groundY
     drawRect(groundBottom, Offset(0f, groundY), Size(w, groundH))
     drawRect(groundTop, Offset(0f, groundY), Size(w, groundH * 0.42f))
     drawRect(rimColor.copy(alpha = 0.92f), Offset(0f, groundY), Size(w, px * 1.2f))
 
-    // Pixelated stone blocks & surface grass/moss tufts
     val tileW = w * 0.12f
     val scrollPx = (worldScroll * w) % tileW
     var x = -scrollPx
     var idx = 0
     while (x < w + tileW) {
-        // Brick seam
         drawRect(Color.Black.copy(alpha = 0.55f), Offset(x, groundY + px * 1.5f), Size(px * 0.9f, px * 4f))
         drawRect(Color.White.copy(alpha = 0.08f), Offset(x + px * 1.5f, groundY + px * 2.2f), Size(tileW * 0.65f, px * 0.9f))
-
-        // Second staggered brick row
         drawRect(Color.Black.copy(alpha = 0.45f), Offset(x + tileW * 0.5f, groundY + px * 5.8f), Size(px * 0.9f, px * 4.5f))
 
-        // Tiny pixel grass / moss / crystal blades along rim
         if (idx % 2 == 0) {
             drawRect(rimColor.copy(alpha = 0.75f), Offset(x + tileW * 0.25f, groundY - px * 1.1f), Size(px * 1.2f, px * 1.2f))
             drawRect(rimColor.copy(alpha = 0.6f), Offset(x + tileW * 0.25f + px * 1.6f, groundY - px * 0.8f), Size(px, px))
@@ -272,20 +263,3 @@ private fun DrawScope.drawPixelGround(
         idx++
     }
 }
-
-private val ECLIPSE_SUN_SPRITE = arrayOf(
-    "....cccccc....",
-    "..ccggggggcc..",
-    ".cggddddddggc.",
-    ".cgddddddddgc.",
-    "cgddddddddddgc",
-    "cgddddddddddgc",
-    "cgddddddddddgc",
-    "cgddddddddddgc",
-    "cgddddddddddgc",
-    "cgddddddddddgc",
-    ".cgddddddddgc.",
-    ".cggddddddggc.",
-    "..ccggggggcc..",
-    "....cccccc....",
-)

@@ -14,13 +14,10 @@ import com.example.game.MonsterSkin
 import com.example.game.ProjectileEntity
 import com.example.game.ProjectileKind
 import com.example.game.SparkParticle
-import com.example.ui.theme.BoneParchment
-import com.example.ui.theme.CrimsonGlow
-import com.example.ui.theme.DragonFire
-import com.example.ui.theme.EmeraldVenom
-import com.example.ui.theme.FemtoGlow
-import com.example.ui.theme.FemtoViolet
-import com.example.ui.theme.GoldBehelit
+import com.example.game.shared.GameColor
+import com.example.game.shared.GameColors
+import com.example.game.shared.PixelSpriteBank
+import com.example.game.toCompose
 import com.example.ui.theme.SpaceGroteskFontFamily
 
 internal fun DrawScope.drawProjectiles(
@@ -35,63 +32,50 @@ internal fun DrawScope.drawProjectiles(
         val r = p.radius * minOf(w, h)
         val cell = (r * 0.42f).coerceAtLeast(3f)
 
-        val primaryColor = if (p.reflected) {
-            GoldBehelit
+        val primaryGameColor = if (p.reflected) {
+            GameColors.GoldBehelit
         } else {
             monsterSkin.accentOverride ?: when (p.kind) {
-                ProjectileKind.SHADOW_FANG -> CrimsonGlow
-                ProjectileKind.BILE_BOULDER -> GoldBehelit
-                ProjectileKind.VENOM_SPINE -> EmeraldVenom
-                ProjectileKind.ZODD_CRESCENT -> CrimsonGlow
-                ProjectileKind.DRAGONFIRE_ORB -> DragonFire
-                ProjectileKind.FEMTO_SPEAR -> FemtoGlow
-                ProjectileKind.FEMTO_GRAVITY_ORB -> FemtoViolet
+                ProjectileKind.SHADOW_FANG -> GameColors.CrimsonGlow
+                ProjectileKind.BILE_BOULDER -> GameColors.GoldBehelit
+                ProjectileKind.VENOM_SPINE -> GameColors.EmeraldVenom
+                ProjectileKind.ZODD_CRESCENT -> GameColors.CrimsonGlow
+                ProjectileKind.DRAGONFIRE_ORB -> GameColors.DragonFire
+                ProjectileKind.FEMTO_SPEAR -> GameColors.FemtoGlow
+                ProjectileKind.FEMTO_GRAVITY_ORB -> GameColors.FemtoViolet
             }
         }
+        val primaryCompose = primaryGameColor.toCompose()
 
-        // Pixelated stepped speed trail
         val trailDir = if (p.reflected) 1f else -1f
         for (i in 1..3) {
             drawRect(
-                color = primaryColor.copy(alpha = 0.6f - i * 0.16f),
+                color = primaryCompose.copy(alpha = 0.6f - i * 0.16f),
                 topLeft = Offset(px + trailDir * i * cell * 2.2f - cell * 0.5f, py - cell * 0.5f),
                 size = Size(cell * 1.4f, cell),
             )
         }
 
-        when (p.kind) {
-            ProjectileKind.ZODD_CRESCENT -> {
-                val rows = if (p.reflected) CRESCENT_LEFT_SPRITE else CRESCENT_RIGHT_SPRITE
-                drawPixelSprite(
-                    rows = rows,
-                    palette = mapOf('k' to Color(0xFF07050A), 'c' to primaryColor, 'w' to BoneParchment),
-                    originX = px - rows[0].length * cell * 0.5f,
-                    originY = py - rows.size * cell * 0.5f,
-                    pixelSize = cell,
-                )
-            }
+        val palette = mapOf(
+            'k' to GameColor(0xFF07050AL),
+            'c' to primaryGameColor,
+            'w' to GameColors.BoneParchment,
+        )
 
-            ProjectileKind.FEMTO_SPEAR, ProjectileKind.SHADOW_FANG, ProjectileKind.VENOM_SPINE -> {
-                val rows = if (p.reflected) BOLT_LEFT_SPRITE else BOLT_RIGHT_SPRITE
-                drawPixelSprite(
-                    rows = rows,
-                    palette = mapOf('k' to Color(0xFF07050A), 'c' to primaryColor, 'w' to BoneParchment),
-                    originX = px - rows[0].length * cell * 0.5f,
-                    originY = py - rows.size * cell * 0.5f,
-                    pixelSize = cell,
-                )
-            }
-
-            else -> {
-                drawPixelSprite(
-                    rows = ORB_PROJECTILE_SPRITE,
-                    palette = mapOf('k' to Color(0xFF07050A), 'c' to primaryColor, 'w' to BoneParchment),
-                    originX = px - ORB_PROJECTILE_SPRITE[0].length * cell * 0.5f,
-                    originY = py - ORB_PROJECTILE_SPRITE.size * cell * 0.5f,
-                    pixelSize = cell,
-                )
-            }
+        val rows = when (p.kind) {
+            ProjectileKind.ZODD_CRESCENT -> if (p.reflected) PixelSpriteBank.CRESCENT_LEFT_SPRITE else PixelSpriteBank.CRESCENT_RIGHT_SPRITE
+            ProjectileKind.FEMTO_SPEAR, ProjectileKind.SHADOW_FANG, ProjectileKind.VENOM_SPINE ->
+                if (p.reflected) PixelSpriteBank.BOLT_LEFT_SPRITE else PixelSpriteBank.BOLT_RIGHT_SPRITE
+            else -> PixelSpriteBank.ORB_PROJECTILE_SPRITE
         }
+
+        drawPixelSprite(
+            rows = rows,
+            palette = palette,
+            originX = px - rows[0].length * cell * 0.5f,
+            originY = py - rows.size * cell * 0.5f,
+            pixelSize = cell,
+        )
     }
 }
 
@@ -100,7 +84,7 @@ internal fun DrawScope.drawParticles(w: Float, h: Float, particles: List<SparkPa
         val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
         val sz = (p.size * alpha * 1.5f).coerceAtLeast(3f)
         drawRect(
-            color = p.color.copy(alpha = alpha),
+            color = p.color.toCompose().copy(alpha = alpha),
             topLeft = Offset(p.x * w - sz * 0.5f, p.y * h - sz * 0.5f),
             size = Size(sz, sz),
         )
@@ -121,7 +105,7 @@ internal fun DrawScope.drawCallouts(
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = c.color.copy(alpha = alpha),
+                color = c.color.toCompose().copy(alpha = alpha),
             ),
         )
         val x = (c.x * w - result.size.width * 0.5f).coerceIn(8f, w - result.size.width - 8f)
@@ -141,53 +125,3 @@ internal fun DrawScope.drawCallouts(
         drawText(result, topLeft = Offset(x, y))
     }
 }
-
-private val BOLT_RIGHT_SPRITE = arrayOf(
-    "...kk...",
-    ".kkckk..",
-    "kccwwck.",
-    "kcccccck",
-    "kccwwck.",
-    ".kkckk..",
-    "...kk...",
-)
-
-private val BOLT_LEFT_SPRITE = arrayOf(
-    "...kk...",
-    "..kkckk.",
-    ".kcwwcck",
-    "kcccccck",
-    ".kcwwcck",
-    "..kkckk.",
-    "...kk...",
-)
-
-private val CRESCENT_RIGHT_SPRITE = arrayOf(
-    "kk.....",
-    ".kck...",
-    "..kcwk.",
-    "...kcwk",
-    "..kcwk.",
-    ".kck...",
-    "kk.....",
-)
-
-private val CRESCENT_LEFT_SPRITE = arrayOf(
-    ".....kk",
-    "...kck.",
-    ".kwck..",
-    "kwck...",
-    ".kwck..",
-    "...kck.",
-    ".....kk",
-)
-
-private val ORB_PROJECTILE_SPRITE = arrayOf(
-    "..kkkk..",
-    ".kcccck.",
-    "kccwwcck",
-    "kcwwwwck",
-    "kccwwcck",
-    ".kcccck.",
-    "..kkkk..",
-)

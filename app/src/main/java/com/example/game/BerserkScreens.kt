@@ -498,7 +498,7 @@ private fun TitleScreen(
                                         pursuer.displayName
                                     },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) pursuer.accentColor else BoneParchment,
+                                    color = if (selected) pursuer.accentColor.toCompose() else BoneParchment,
                                 )
                                 Text(
                                     text = "Threat ${pursuer.difficultyRank}/6 · ${pursuer.attackName}",
@@ -728,10 +728,11 @@ private fun GameHudOverlay(
             }
 
             // Active Pursuer & Realm Status Pill
+            val pursuerAccent = state.currentPursuer.accentColor.toCompose()
             Surface(
                 color = CharcoalIron.copy(alpha = 0.82f),
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, state.currentPursuer.accentColor.copy(alpha = 0.75f)),
+                border = BorderStroke(1.5.dp, pursuerAccent.copy(alpha = 0.75f)),
                 modifier = Modifier.padding(horizontal = 6.dp),
             ) {
                 Column(
@@ -741,14 +742,14 @@ private fun GameHudOverlay(
                     Text(
                         text = "W${state.waveNumber} · ${state.currentPursuer.displayName.uppercase()}",
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                        color = state.currentPursuer.accentColor,
+                        color = pursuerAccent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = state.currentBiome.title,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = state.currentBiome.rimColor,
+                        color = state.currentBiome.rimColor.toCompose(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -759,7 +760,7 @@ private fun GameHudOverlay(
                             .width(if (isWide) 170.dp else 118.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp)),
-                        color = state.currentPursuer.accentColor,
+                        color = pursuerAccent,
                         trackColor = EclipseObsidian,
                     )
                 }
@@ -840,10 +841,11 @@ private fun GameHudOverlay(
             exit = fadeOut() + scaleOut(targetScale = 0.95f),
         ) {
             val isGriffith = state.currentPursuer == PursuerType.GRIFFITH_FEMTO
+            val bannerAccent = state.currentPursuer.accentColor.toCompose()
             Surface(
                 color = (if (isGriffith) FemtoViolet else CrimsonBlood).copy(alpha = 0.24f),
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.5.dp, state.currentPursuer.accentColor),
+                border = BorderStroke(1.5.dp, bannerAccent),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -853,7 +855,7 @@ private fun GameHudOverlay(
                     Icon(
                         imageVector = if (isGriffith) Icons.Default.AutoAwesome else Icons.Default.Warning,
                         contentDescription = null,
-                        tint = state.currentPursuer.accentColor,
+                        tint = bannerAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Column {
@@ -869,7 +871,7 @@ private fun GameHudOverlay(
                         Text(
                             text = "${state.currentPursuer.subtitle} · Press [F] or BLOCK to parry ${state.currentPursuer.attackName}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = state.currentPursuer.accentColor,
+                            color = bannerAccent,
                         )
                     }
                 }
@@ -1092,7 +1094,7 @@ private fun PauseOverlay(
                 Text(
                     text = "Pursuer: ${state.currentPursuer.displayName} (Wave ${state.waveNumber})",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = state.currentPursuer.accentColor,
+                    color = state.currentPursuer.accentColor.toCompose(),
                 )
                 Button(
                     onClick = onResume,
@@ -1329,9 +1331,10 @@ private fun BestiaryScreen(
             ) {
                 items(PursuerType.entries) { pursuer ->
                     val isGriffith = pursuer == PursuerType.GRIFFITH_FEMTO
+                    val pursuerColor = pursuer.accentColor.toCompose()
                     Card(
                         colors = CardDefaults.cardColors(containerColor = CharcoalIron.copy(alpha = 0.92f)),
-                        border = BorderStroke(if (isGriffith) 2.dp else 1.dp, pursuer.accentColor.copy(alpha = 0.8f)),
+                        border = BorderStroke(if (isGriffith) 2.dp else 1.dp, pursuerColor.copy(alpha = 0.8f)),
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         Row(
@@ -1347,7 +1350,7 @@ private fun BestiaryScreen(
                                     .size(72.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EclipseObsidian.copy(alpha = 0.85f))
-                                    .border(1.dp, pursuer.accentColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
+                                    .border(1.dp, pursuerColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
                             ) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     drawPursuerArtwork(
@@ -1369,16 +1372,16 @@ private fun BestiaryScreen(
                                     Text(
                                         text = pursuer.displayName.uppercase(),
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = pursuer.accentColor,
+                                        color = pursuerColor,
                                     )
                                     Surface(
-                                        color = pursuer.accentColor.copy(alpha = 0.18f),
+                                        color = pursuerColor.copy(alpha = 0.18f),
                                         shape = RoundedCornerShape(4.dp),
                                     ) {
                                         Text(
                                             text = if (isGriffith) "HARDEST · TIER 6" else "TIER ${pursuer.difficultyRank}/6",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = pursuer.accentColor,
+                                            color = pursuerColor,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }

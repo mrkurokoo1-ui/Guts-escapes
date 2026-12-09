@@ -297,7 +297,7 @@ fun ArmoryScreen(
                                     .size(68.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(EclipseObsidian)
-                                    .border(1.dp, skin.cloakAccent.copy(alpha = 0.6f), RoundedCornerShape(8.dp)),
+                                    .border(1.dp, skin.cloakAccent.toCompose().copy(alpha = 0.6f), RoundedCornerShape(8.dp)),
                             ) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     drawGutsPreview(
@@ -380,7 +380,7 @@ fun ArmoryScreen(
                                     .background(EclipseObsidian)
                                     .border(
                                         1.dp,
-                                        (skin.accentOverride ?: CrimsonGlow).copy(alpha = 0.6f),
+                                        (skin.accentOverride?.toCompose() ?: CrimsonGlow).copy(alpha = 0.6f),
                                         RoundedCornerShape(8.dp),
                                     ),
                             ) {

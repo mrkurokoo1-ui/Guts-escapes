@@ -25,3 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "Guts Eclipse"
 
 include(":app")
+include(":shared")
+include(":desktop")
